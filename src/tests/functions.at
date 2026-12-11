@@ -1,4 +1,5 @@
 m4_define([FWD_STOP_FIREWALLD], [
+    m4_ifdef([TESTING_FIREWALL_OFFLINE_CMD], [], [
     pid=$(cat firewalld.pid)
     kill $pid
     for I in 1 2 3 4 5 6 7 8 9 0; do
@@ -6,10 +7,12 @@ m4_define([FWD_STOP_FIREWALLD], [
         sleep 1
     done
     test $pid -eq 0 || { kill -9 $pid; sleep 3; }
+    ])
 ])
 
 m4_define([FWD_START_FIREWALLD], [
-    FIREWALLD_ARGS="--nofork --nopid --log-file ./firewalld.log --system-config ./"
+    m4_ifdef([TESTING_FIREWALL_OFFLINE_CMD], [], [
+    FIREWALLD_ARGS="--nofork --nopid --log-file ./firewalld.log --log-target file --system-config ./"
     dnl if testsuite ran with debug flag, add debug output
     ${at_debug_p} && FIREWALLD_ARGS="--debug=9 ${FIREWALLD_ARGS}"
     if test "x${FIREWALLD_DEFAULT_CONFIG}" != x ; then
@@ -36,6 +39,7 @@ m4_define([FWD_START_FIREWALLD], [
         sleep 1
     done
     AT_FAIL_IF([test $up -ne 1])
+    ])
 ])
 
 m4_define([START_NETWORKMANAGER], [
@@ -97,6 +101,21 @@ m4_define([FWD_RESTART], [
 m4_define([FWD_START_TEST], [
     AT_SETUP([$1])
     AT_KEYWORDS(FIREWALL_BACKEND)
+    AT_KEYWORDS(__file__:__line__)
+    AT_KEYWORDS(__file__)
+    AT_KEYWORDS(AT_LINE)
+    AT_KEYWORDS([m4_bregexp(__file__, [^.*/\([^/]*\)$], [\1])])
+    AT_KEYWORDS([m4_bregexp(__file__, [^.*/\([^/]*\)\.at$], [\1])])
+    AT_KEYWORDS([m4_bregexp(__file__, [^\(.*\)/[^/]*$], [\1])])
+
+    dnl empty config directories so we don't have a bunch of mkdir's in test
+    dnl cases
+    AT_CHECK([mkdir -p ./helpers])
+    AT_CHECK([mkdir -p ./icmptypes])
+    AT_CHECK([mkdir -p ./ipsets])
+    AT_CHECK([mkdir -p ./policies])
+    AT_CHECK([mkdir -p ./services])
+    AT_CHECK([mkdir -p ./zones])
 
     dnl Default values for things that should be defined in atlocal. If atlocal
     dnl can't be found it's likely because the testsuite is run "standalone" and
@@ -110,6 +129,7 @@ m4_define([FWD_START_TEST], [
     test -z "$IP6TABLES" && export IP6TABLES="ip6tables"
     test -z "$IP6TABLES_RESTORE" && export IP6TABLES_RESTORE="ip6tables-restore"
     test -z "$IPSET" && export IPSET="ipset"
+    test -z "$PODMAN" && export PODMAN="podman"
 
     dnl We test some unicode strings and autotest overrides LC_ALL=C, so set it
     dnl again for every test.
@@ -119,7 +139,13 @@ m4_define([FWD_START_TEST], [
     fi
 
     dnl limit data (and heap) to catch unexpected increases in memory usage
-    ulimit -d $(expr 1024 \* 100)
+    ULIMIT_VAL="$2"
+    if test -z "$ULIMIT_VAL" ; then
+        ULIMIT_VAL=102400
+    fi
+    if test "$ULIMIT_VAL" -ne 0 ; then
+        ulimit -d "$ULIMIT_VAL"
+    fi
 
     dnl start every test with the default config
     if test "x${FIREWALLD_DEFAULT_CONFIG}" != x ; then
@@ -159,10 +185,12 @@ m4_define([FWD_START_TEST], [
         dnl create a namespace and dbus-daemon
         m4_ifdef([TESTING_INTEGRATION], [], [
             m4_define([CURRENT_DBUS_ADDRESS], [unix:abstract=firewalld-testsuite-dbus-system-socket-${at_group_normalized}])
+
+            m4_define([CURRENT_TEST_NS], [fwd-test-${at_group_normalized}])
+            echo "ip netns delete CURRENT_TEST_NS" >> ./cleanup_late
+            AT_CHECK([ip netns add CURRENT_TEST_NS])
+            AT_CHECK([ip netns exec CURRENT_TEST_NS ip link set lo up], 0, [ignore])
         ])
-        m4_define([CURRENT_TEST_NS], [fwd-test-${at_group_normalized}])
-        echo "ip netns delete CURRENT_TEST_NS" >> ./cleanup_late
-        AT_CHECK([ip netns add CURRENT_TEST_NS])
         m4_if(iptables, FIREWALL_BACKEND, [
             CHECK_IPTABLES
         ])
@@ -239,7 +267,7 @@ m4_define([FWD_START_TEST], [
             </busconfig>
 ])
         m4_ifdef([TESTING_INTEGRATION], [
-            AT_SKIP_IF([NS_CMD([pgrep firewalld >/dev/null 2>&1])])
+            AT_SKIP_IF([pgrep firewalld >/dev/null 2>&1])
 
             dnl dbus has a firewalld spec
             AT_SKIP_IF([! test -r /usr/share/dbus-1/system.d/FirewallD.conf])
@@ -264,15 +292,20 @@ m4_define([FWD_START_TEST], [
 ])
 
 m4_define([FWD_END_TEST], [
+    dnl Give watcher time to detect out-of-band config changes.
+    dnl See commit 133d38fff480 ("test(functions): fail test if out-of-band configuration changes detected")
+    ${at_debug_p} && sleep 10
+
     m4_ifdef([TESTING_FIREWALL_OFFLINE_CMD], [], [
         if test x"$1" != x"ignore"; then
             AT_FAIL_IF([cat ./firewalld.log | dnl
                        sed "/WARNING: ip6tables not usable, disabling IPv6 firewall/d" | dnl
                        m4_ifnblank([$1], [sed $1 |]) dnl
-                       [grep '^[0-9-]*[ ]\+[0-9:]*[ ]\+\(ERROR\|WARNING\)']])
+                       grep -e ['^[0-9-]*[ ]\+[0-9:]*[ ]\+\(ERROR\|WARNING\)'] dnl
+                            -e ['Detected permanent.* configuration change']])
         fi
         m4_ifdef([CURRENT_DBUS_ADDRESS], [m4_undefine([CURRENT_DBUS_ADDRESS])])
-        m4_undefine([CURRENT_TEST_NS])
+        m4_ifdef([CURRENT_TEST_NS], [m4_undefine([CURRENT_TEST_NS])])
     ])
     AT_CLEANUP
 ])
@@ -354,8 +387,9 @@ m4_define([m4_strip],
                      [^ ?\(.*\) ?$], [\1])])
 
 m4_define([NS_CMD], [dnl
-    m4_ifdef([TESTING_INTEGRATION], [], [env DBUS_SYSTEM_BUS_ADDRESS="CURRENT_DBUS_ADDRESS"]) dnl command continues to next line
-    ip netns exec CURRENT_TEST_NS $1 dnl
+    m4_ifdef([TESTING_INTEGRATION], [$1], [dnl
+        env DBUS_SYSTEM_BUS_ADDRESS="CURRENT_DBUS_ADDRESS" ip netns exec CURRENT_TEST_NS $1 dnl
+    ]) dnl
 ])
 
 m4_define([NS_CHECK], [
@@ -400,10 +434,11 @@ m4_define([IPXTABLES_LIST_RULES_NORMALIZE], [dnl
         -e ['s/^\([-a-zA-Z0-9_]\+\)[ ]icmpv6/\1 58 /g'] dnl
         -e ['s/^\([-a-zA-Z0-9_]\+\)[ ]icmp/\1 1/g'] dnl
         -e ['s/^\([-a-zA-Z0-9_]\+\)[ ]sctp/\1 132/g'] dnl
+        -e ['s/^\([-a-zA-Z0-9_]\+\)[ ]dccp/\1 33/g'] dnl
     dnl commit 6e41c2d8747b ("iptables: xshared: Output '--' in the opt field
     dnl in ipv6's fake mode") added "--" to the output of ip6tables. This regex
     dnl adds the "--" for older ip6tables versions.
-        -e ['s/^\([-a-zA-Z0-9_]\+\)[ ]\([^ ]*\)[ ][-]\?[-]\?[ ]\?/\1 \2 -- /g'] dnl
+        -e ['s/^\([-a-zA-Z0-9_]\+\)[ ]\+\([^ ]*\)[ ]\+[-]\?[-]\?[ ]\?/\1 \2 -- /g'] dnl
 ])
 
 m4_define([IPTABLES_LIST_RULES_NORMALIZE], [dnl
@@ -457,6 +492,14 @@ m4_define([NFT_LIST_RULES_NORMALIZE], [dnl
         -e ['s/\(icmp\|icmpv6\|icmpx\) type \([a-z-]\+\)/\1 \2/g'] dnl
         dnl transform bare "reject" to "reject with icmp port-unreachable"
         -e ['s/reject$/reject with icmp port-unreachable/g'] dnl
+        dnl newer nft always outputs the default value of "burst"
+        -e ['s/burst 5 packets //g'] dnl
+        dnl newer nft replace ICMP reject aliases with code values
+        dnl nftables commit 5fecd2a6ef61 ("src: disentangle ICMP code types")
+        -e ['s/\(icmp\|icmpv6\|icmpx\) code no-route/\1 code 0/g'] dnl
+        dnl nftables commit f4b646032acf ("fib: allow to check if route exists in maps")
+        dnl changed the fib output. Now uses "check" keyword.
+        -e ['s/oif missing/check missing/g'] dnl
 ])
 
 m4_define([NFT_LIST_RULES_ALWAYS], [
@@ -625,12 +668,14 @@ m4_define([CHECK_LOG_AUDIT], [
 m4_define([CHECK_NFT_CT_HELPER], [
     m4_if(nftables, FIREWALL_BACKEND, [
         NS_CHECK([nft add table inet firewalld_check_ct_helper])
-        AT_SKIP_IF([! NS_CMD([nft add ct helper inet firewalld helper-ftp-tcp { type \"ftp\" protocol tcp \; } >/dev/null 2>&1])])
+        AT_SKIP_IF([! NS_CMD([nft add ct helper inet firewalld_check_ct_helper helper-ftp-tcp { type \"ftp\" protocol tcp \; } >/dev/null 2>&1])])
         NS_CHECK([nft delete table inet firewalld_check_ct_helper])
     ])
 ])
 
 m4_define([CHECK_MODULE_PROTO_GRE], [
+    dnl Newer kernels use a built-in so the module nf_conntrack_proto_gre
+    dnl doesn't exist. Skip the test in that case.
     AT_SKIP_IF([! NS_CMD([modinfo nf_conntrack_proto_gre])])
 ])
 
@@ -733,4 +778,110 @@ m4_define([CHECK_NFTABLES_FLOWTABLE], [
         AT_SKIP_IF([! NS_CMD([nft add flowtable inet firewalld_check_flowtable foobar { hook ingress priority 0 \; } >/dev/null 2>&1])])
         NS_CHECK([nft delete table inet firewalld_check_flowtable])
     ])
+])
+
+m4_define([SKIP_IF_FW_IN_CONTAINER], [
+    dnl With contrib/fw-in-container script, we run a rootless (privileged) container.
+    dnl We recognize by having "$FW_IN_CONTAINER" set in the environment variables.
+    dnl
+    dnl Some test won't pass, because the socket buffer sizes are limited for rootless.
+    dnl We skip those tests, except, if we detect that the limits are large.
+    AT_SKIP_IF([test -n "$FW_IN_CONTAINER" -a "(" "$(cat /proc/sys/net/core/rmem_max 2>/dev/null || cat /.host/proc/sys/net/core/rmem_max 2>/dev/null || echo 0)" -lt 4096000 -o "$(cat /proc/sys/net/core/wmem_max 2>/dev/null  || cat /.host/proc/sys/net/core/wmem_max 2>/dev/null || echo 0)" -lt 4096000 -o "$(cat /proc/sys/net/core/wmem_default 2>/dev/null  || cat /.host/proc/sys/net/core/wmem_default 2>/dev/null || echo 0)" -lt 4096000 ")" ])
+])
+
+m4_define([SKIP_IF_FW_IN_CONTAINER_WITH_NFTABLES], [
+    m4_if(nftables, FIREWALL_BACKEND, [
+        dnl With contrib/fw-in-container, we run a rootless (privileged)
+        dnl container.  With nftable backend there are various, well-known
+        dnl issues that cause tests to fail. In such an environment, the test
+        dnl is skipped.
+        dnl
+        dnl Common issues:
+        dnl
+        dnl 1) "/proc/sys/net/core/rmem_max" is too low for the test
+        dnl 2) "/proc/sys/net/core/wmem_max" is too low for the test
+        dnl 3) either "/proc/sys/net/core/wmem_default" is too low, or you need
+        dnl    to ensure to have patch [1] from nftables 1.0.8.
+        dnl    [1] https://git.netfilter.org/nftables/commit/?id=375505a4a8068bf7cb623e18c3aedb831c17fd0e
+        dnl
+        dnl You may be able to get the test to pass, if you ensure that the
+        dnl hindrance is resolved. Usually that means to grant the container
+        dnl certain root permissions or increase systemwide buffer sizes. Try to
+        dnl `unset FW_IN_CONTAINER` and re-run the test.
+        SKIP_IF_FW_IN_CONTAINER
+    ])
+])
+
+m4_define([CHECK_NFTABLES_FIB], [
+    m4_if(nftables, FIREWALL_BACKEND, [
+        IF_HOST_SUPPORTS_NFT_FIB([], [AT_SKIP_IF([:])])
+    ])
+])
+
+m4_define([CHECK_NFTABLES_FIB_IN_FORWARD], [
+    m4_if(nftables, FIREWALL_BACKEND, [
+        NS_CHECK([nft add table inet firewalld_check])
+        NS_CHECK([nft add chain inet firewalld_check foobar { type filter hook forward priority 0 \; }])
+        AT_SKIP_IF([! NS_CMD([nft add rule inet firewalld_check foobar meta nfproto ipv6 fib saddr . mark . iif oif missing drop >/dev/null 2>&1])])
+        NS_CHECK([nft delete table inet firewalld_check])
+    ])
+])
+
+dnl This builds a test topology using network namespaces. There is a namespace
+dnl for each zone. Firewalld runs in the usual CURRENT_TEST_NS like other
+dnl tests. This allows doing functional testing of firewalld configuration.
+m4_define([START_TEST_TOPOLOGY], [
+    NS_CHECK([sysctl -w net.ipv4.conf.all.forwarding=1], 0, [ignore])
+
+    ZONES="block dmz drop external home internal public trusted work"
+    count=0
+    for ZONE in ${ZONES}; do
+        echo "ip netns delete CURRENT_TEST_NS-${ZONE}" >> ./cleanup
+        AT_CHECK([ip netns add CURRENT_TEST_NS-${ZONE}], 0, [ignore])
+
+        AT_CHECK([ip netns exec CURRENT_TEST_NS-${ZONE} ip link set lo up], 0, [ignore])
+
+        NS_CHECK([ip link add ${ZONE}-ns type veth peer name ${ZONE}-fwd], 0, [ignore])
+        NS_CHECK([ip link set ${ZONE}-ns netns CURRENT_TEST_NS-${ZONE}], 0, [ignore])
+
+        NS_CHECK([ip address add 10.${count}.0.1/24 dev ${ZONE}-fwd], 0, [ignore])
+        NS_CHECK([ip link set ${ZONE}-fwd up], 0, [ignore])
+        AT_CHECK([ip netns exec CURRENT_TEST_NS-${ZONE} ip address add 10.${count}.0.2/24 dev ${ZONE}-ns], 0, [ignore])
+        AT_CHECK([ip netns exec CURRENT_TEST_NS-${ZONE} ip link set ${ZONE}-ns up], 0, [ignore])
+        AT_CHECK([ip netns exec CURRENT_TEST_NS-${ZONE} ip route add default nexthop via 10.${count}.0.1], 0, [ignore])
+
+        FWD_CHECK([--zone ${ZONE} --add-interface ${ZONE}-fwd], 0, [ignore])
+
+        count=$(expr ${count} + 1)
+    done
+])
+
+dnl $1 = zone name (namespace)
+dnl $2 = command
+m4_define([TEST_TOPOLOGY_CMD], [
+    ip netns exec CURRENT_TEST_NS-$1 $2
+])
+
+dnl $1 = zone name (namespace)
+dnl $2 = command
+dnl $3..7 as per AT_CHECK()
+m4_define([TEST_TOPOLOGY_CHECK], [
+    AT_CHECK([TEST_TOPOLOGY_CMD([$1], [$2])], [$3], [$4], [$5], [$6], [$7])
+])
+
+dnl $1 = command to run until zero exit code
+m4_define([WAIT_UNTIL], [
+    _fail=1
+    _timeout=120
+    for I in $(seq ${_timeout}); do
+        {
+            $1
+        } && { _fail=0; break; }
+        sleep 1
+    done
+    if test ${_fail} -gt 0; then
+        printf "FAIL: Command failed succeed in ${_timeout} seconds:\n"
+        printf "  $1\n"
+        AT_FAIL_IF([:])
+    fi
 ])

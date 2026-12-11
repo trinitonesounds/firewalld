@@ -1,264 +1,578 @@
-# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Copyright (C) 2013-2016 Red Hat, Inc.
 #
 # Authors:
 # Thomas Woerner <twoerner@redhat.com>
-#
-# This program is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#
 
-__all__ = [ "Rich_Source", "Rich_Destination", "Rich_Service", "Rich_Port",
-            "Rich_Protocol", "Rich_Masquerade", "Rich_IcmpBlock",
-            "Rich_IcmpType",
-            "Rich_SourcePort", "Rich_ForwardPort", "Rich_Log", "Rich_NFLog",
-            "Rich_Accept", "Rich_Reject", "Rich_Drop", "Rich_Mark",
-            "Rich_Audit", "Rich_Limit", "Rich_Rule", "Rich_Tcp_Mss_Clamp" ]
+from typing import ClassVar
+from dataclasses import dataclass, field, InitVar
 
 from firewall import functions
 from firewall.core.ipset import check_ipset_name
 from firewall.core.base import REJECT_TYPES
 from firewall import errors
-from firewall.errors import FirewallError
+from firewall.errors import FirewallError, BugError
 
-class Rich_Source(object):
-    def __init__(self, addr, mac, ipset, invert=False):
-        self.addr = addr
-        if self.addr == "":
-            self.addr = None
-        self.mac = mac
-        if self.mac == "" or self.mac is None:
-            self.mac = None
-        elif self.mac is not None:
-            self.mac = self.mac.upper()
-        self.ipset = ipset
-        if self.ipset == "":
-            self.ipset = None
-        self.invert = invert
-        if self.addr is None and self.mac is None and self.ipset is None:
-            raise FirewallError(errors.INVALID_RULE,
-                                "no address, mac and ipset")
+
+# Dummy class for EOL singleton instance. It's a class, so we
+# can overwrite __repr__().
+class _EOLType:
+    def __repr__(self):
+        # The string representation is the full name of the instance.
+        return "firewall.core.rich.EOL"
+
+
+# A EndOfLine singleton instance to indicate EOL token.
+EOL = _EOLType()
+
+
+def lt_objects(left, right):
+    if left is None and right is not None:
+        return True
+    elif left is not None and right is None:
+        return False
+    elif left is None and right is None:
+        return False
+    elif type(left) is type(right):
+        return left < right
+    else:
+        return type(left).__name__ < type(right).__name__
+
+
+def lt_family(left, right):
+    return left.family < right.family
+
+
+def lt_priority(left, right):
+    return left.priority < right.priority
+
+
+def lt_source(left, right):
+    return lt_objects(left.source, right.source)
+
+
+def lt_destination(left, right):
+    return lt_objects(left.destination, right.destination)
+
+
+def lt_element(left, right):
+    return lt_objects(left.element, right.element)
+
+
+def lt_log(left, right):
+    return lt_objects(left.log, right.log)
+
+
+def lt_audit(left, right):
+    return lt_objects(left.audit, right.audit)
+
+
+def lt_action(left, right):
+    return lt_objects(left.action, right.action)
+
+
+@dataclass(frozen=True, order=True)
+class Rich_Source:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    addr: str
+    mac: str
+    ipset: str
+    invert: bool = False
+
+    def __post_init__(self):
+        if not any([self.addr, self.mac, self.ipset]):
+            raise FirewallError(errors.INVALID_RULE, "no address, mac and ipset")
+
+        if self.addr is None:
+            object.__setattr__(self, "addr", "")
+        if self.mac is None:
+            object.__setattr__(self, "mac", "")
+        if self.ipset is None:
+            object.__setattr__(self, "ipset", "")
+
+        if self.addr:
+            if self.mac:
+                raise FirewallError(errors.INVALID_RULE, "address and mac")
+            if self.ipset:
+                raise FirewallError(errors.INVALID_RULE, "address and ipset")
+        elif self.mac:
+            if self.ipset:
+                raise FirewallError(errors.INVALID_RULE, "mac and ipset")
+            if not functions.check_mac(self.mac):
+                raise FirewallError(errors.INVALID_MAC, str(self.mac))
+        elif self.ipset:
+            if not check_ipset_name(self.ipset):
+                raise FirewallError(errors.INVALID_IPSET, str(self.ipset))
 
     def __str__(self):
-        ret = 'source%s ' % (" NOT" if self.invert else "")
-        if self.addr is not None:
+        ret = "source%s " % (" NOT" if self.invert else "")
+        if self.addr:
             return ret + 'address="%s"' % self.addr
-        elif self.mac is not None:
+        elif self.mac:
             return ret + 'mac="%s"' % self.mac
-        elif self.ipset is not None:
+        elif self.ipset:
             return ret + 'ipset="%s"' % self.ipset
-        raise FirewallError(errors.INVALID_RULE,
-                            "no address, mac and ipset")
 
-class Rich_Destination(object):
-    def __init__(self, addr, ipset, invert=False):
-        self.addr = addr
-        if self.addr == "":
-            self.addr = None
-        self.ipset = ipset
-        if self.ipset == "":
-            self.ipset = None
-        self.invert = invert
-        if self.addr is None and self.ipset is None:
-            raise FirewallError(errors.INVALID_RULE,
-                                "no address and ipset")
+
+@dataclass(frozen=True, order=True)
+class Rich_Destination:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    addr: str
+    ipset: str
+    invert: bool = False
+
+    def __post_init__(self):
+        if not any([self.addr, self.ipset]):
+            raise FirewallError(errors.INVALID_DESTINATION, "no address or ipset")
+
+        if self.addr is None:
+            object.__setattr__(self, "addr", "")
+        if self.ipset is None:
+            object.__setattr__(self, "ipset", "")
+
+        if self.addr:
+            if self.ipset:
+                raise FirewallError(errors.INVALID_DESTINATION, "address and ipset")
+        elif self.ipset:
+            if not check_ipset_name(self.ipset):
+                raise FirewallError(errors.INVALID_IPSET, str(self.ipset))
 
     def __str__(self):
-        ret = 'destination%s ' % (" NOT" if self.invert else "")
-        if self.addr is not None:
+        ret = "destination%s " % (" NOT" if self.invert else "")
+        if self.addr:
             return ret + 'address="%s"' % self.addr
-        elif self.ipset is not None:
+        elif self.ipset:
             return ret + 'ipset="%s"' % self.ipset
-        raise FirewallError(errors.INVALID_RULE,
-                            "no address and ipset")
 
-class Rich_Service(object):
-    def __init__(self, name):
-        self.name = name
+
+@dataclass(frozen=True, order=True)
+class Rich_Service:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    name: str
 
     def __str__(self):
         return 'service name="%s"' % (self.name)
 
-class Rich_Port(object):
-    def __init__(self, port, protocol):
-        self.port = port
-        self.protocol = protocol
+
+@dataclass(frozen=True, order=True)
+class Rich_Port:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    port: str
+    protocol: str
+
+    def __post_init__(self):
+        if not functions.check_port(self.port):
+            raise FirewallError(errors.INVALID_PORT, self.port)
+        if self.protocol not in ["tcp", "udp", "sctp", "dccp"]:
+            raise FirewallError(errors.INVALID_PROTOCOL, self.protocol)
 
     def __str__(self):
         return 'port port="%s" protocol="%s"' % (self.port, self.protocol)
 
-class Rich_SourcePort(Rich_Port):
-    def __str__(self):
-        return 'source-port port="%s" protocol="%s"' % (self.port,
-                                                        self.protocol)
 
-class Rich_Protocol(object):
-    def __init__(self, value):
-        self.value = value
+@dataclass(frozen=True, order=True)
+class Rich_SourcePort:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    port: str
+    protocol: str
+
+    def __post_init__(self):
+        if not functions.check_port(self.port):
+            raise FirewallError(errors.INVALID_PORT, self.port)
+        if self.protocol not in ["tcp", "udp", "sctp", "dccp"]:
+            raise FirewallError(errors.INVALID_PROTOCOL, self.protocol)
+
+    def __str__(self):
+        return 'source-port port="%s" protocol="%s"' % (self.port, self.protocol)
+
+
+@dataclass(frozen=True, order=True)
+class Rich_Protocol:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    value: str
+
+    def __post_init__(self):
+        if not functions.checkProtocol(self.value):
+            raise FirewallError(errors.INVALID_PROTOCOL, self.value)
 
     def __str__(self):
         return 'protocol value="%s"' % (self.value)
 
-class Rich_Masquerade(object):
-    def __init__(self):
-        pass
+
+@dataclass(frozen=True)
+class Rich_Masquerade:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
 
     def __str__(self):
-        return 'masquerade'
+        return "masquerade"
 
-class Rich_IcmpBlock(object):
-    def __init__(self, name):
-        self.name = name
+
+@dataclass(frozen=True, order=True)
+class Rich_IcmpBlock:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    name: str
+
+    def __post_init__(self):
+        if self.name is None or len(self.name) < 1:
+            raise FirewallError(errors.INVALID_ICMPTYPE, str(self.name))
 
     def __str__(self):
         return 'icmp-block name="%s"' % (self.name)
 
-class Rich_IcmpType(object):
-    def __init__(self, name):
-        self.name = name
+
+@dataclass(frozen=True, order=True)
+class Rich_IcmpType:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    name: str
+
+    def __post_init__(self):
+        if self.name is None or len(self.name) < 1:
+            raise FirewallError(errors.INVALID_ICMPTYPE, str(self.name))
 
     def __str__(self):
         return 'icmp-type name="%s"' % (self.name)
 
-class Rich_Tcp_Mss_Clamp(object):
-    def __init__(self, value):
-        self.value = value
+
+@dataclass(frozen=True, order=True)
+class Rich_Tcp_Mss_Clamp:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    value: str
+
+    def __post_init__(self):
+        if self.value is None:
+            object.__setattr__(self, "value", "")
+
+        if self.value:
+            if not functions.checkTcpMssClamp(self.value):
+                raise FirewallError(errors.INVALID_RULE, str(self))
 
     def __str__(self):
         if self.value:
             return 'tcp-mss-clamp value="%s"' % (self.value)
         else:
-            return 'tcp-mss-clamp'
+            return "tcp-mss-clamp"
 
-class Rich_ForwardPort(object):
-    def __init__(self, port, protocol, to_port, to_address):
-        self.port = port
-        self.protocol = protocol
-        self.to_port = to_port
-        self.to_address = to_address
-        # replace None with "" in to_port and/or to_address
+
+@dataclass(frozen=True, order=True)
+class Rich_ForwardPort:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    port: str
+    protocol: str
+    to_port: str
+    to_address: str
+
+    def __post_init__(self):
         if self.to_port is None:
-            self.to_port = ""
+            object.__setattr__(self, "to_port", "")
         if self.to_address is None:
-            self.to_address = ""
+            object.__setattr__(self, "to_address", "")
+
+        if not functions.check_port(self.port):
+            raise FirewallError(errors.INVALID_PORT, self.port)
+        if self.protocol not in ["tcp", "udp", "sctp", "dccp"]:
+            raise FirewallError(errors.INVALID_PROTOCOL, self.protocol)
+        if not self.to_port and not self.to_address:
+            raise FirewallError(errors.INVALID_PORT, self.to_port)
+        if self.to_port and not functions.check_port(self.to_port):
+            raise FirewallError(errors.INVALID_PORT, self.to_port)
 
     def __str__(self):
-        return 'forward-port port="%s" protocol="%s"%s%s' % \
-            (self.port, self.protocol,
-             ' to-port="%s"' % self.to_port if self.to_port != "" else '',
-             ' to-addr="%s"' % self.to_address if self.to_address != "" else '')
+        return 'forward-port port="%s" protocol="%s"%s%s' % (
+            self.port,
+            self.protocol,
+            ' to-port="%s"' % self.to_port if self.to_port != "" else "",
+            ' to-addr="%s"' % self.to_address if self.to_address != "" else "",
+        )
 
-class Rich_Log(object):
-    def __init__(self, prefix=None, level=None, limit=None):
-        #TODO check default level in iptables
-        self.prefix = prefix
-        self.level = level
-        self.limit = limit
+
+DURATION_TO_MULT = {
+    "s": 1,
+    "m": 60,
+    "h": 60 * 60,
+    "d": 24 * 60 * 60,
+}
+
+
+@dataclass(frozen=True, order=True)
+class Rich_Limit:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    value: InitVar[str]  # init only, use rate and duration
+    burst: int = 0
+    rate: int = field(init=False)
+    duration: str = field(init=False)
+
+    def __post_init__(self, value):
+        rate, duration = self._value_parse(value)
+        object.__setattr__(self, "rate", rate)
+        object.__setattr__(self, "duration", duration)
+        object.__setattr__(self, "burst", self._burst_parse(self.burst))
+        object.__setattr__(self, "value", f"{self.rate}/{self.duration}")
+
+    def _value_parse(self, value):
+        splits = None
+        if "/" in value:
+            splits = value.split("/")
+        if not splits or len(splits) != 2:
+            raise FirewallError(errors.INVALID_LIMIT, value)
+        (rate, duration) = splits
+        try:
+            rate = int(rate)
+        except:
+            raise FirewallError(errors.INVALID_LIMIT, value)
+
+        duration = duration.strip()
+
+        if duration in ["second", "minute", "hour", "day"]:
+            duration = duration[:1]
+
+        if rate < 1 or duration not in ["s", "m", "h", "d"]:
+            raise FirewallError(errors.INVALID_LIMIT, value)
+
+        if 10000 * DURATION_TO_MULT[duration] // rate == 0:
+            raise FirewallError(errors.INVALID_LIMIT, f"{value} too fast")
+
+        if rate == 1 and duration == "d":
+            # iptables (v1.4.21) doesn't accept 1/d
+            raise FirewallError(errors.INVALID_LIMIT, f"{value} too slow")
+
+        return rate, duration
+
+    def _burst_parse(self, burst):
+        if burst is None:
+            return 0
+
+        try:
+            b = int(burst)
+        except:
+            raise FirewallError(errors.INVALID_LIMIT, burst)
+
+        if b < 0 or b > 10_000_000:
+            raise FirewallError(errors.INVALID_LIMIT, burst)
+
+        return b
 
     def __str__(self):
-        return 'log%s%s%s' % \
-            (' prefix="%s"' % (self.prefix) if self.prefix else "",
-             ' level="%s"' % (self.level) if self.level else "",
-             " %s" % self.limit if self.limit else "")
+        s = f'limit value="{self.value}"'
+        if self.burst:
+            s += f" burst={self.burst}"
+        return s
 
-    def check(self):
+
+@dataclass(frozen=True)
+class Rich_Log:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    prefix: str = ""
+    level: str = ""
+    limit: Rich_Limit = None
+
+    def __post_init__(self):
+        if self.prefix is None:
+            object.__setattr__(self, "prefix", "")
+        if self.level is None:
+            object.__setattr__(self, "level", "")
+
         if self.prefix and len(self.prefix) > 127:
-            raise FirewallError(errors.INVALID_LOG_PREFIX, "maximum accepted length of 'prefix' is 127.")
+            raise FirewallError(
+                errors.INVALID_LOG_PREFIX, "maximum accepted length of 'prefix' is 127."
+            )
 
-        if self.level and \
-               self.level not in [ "emerg", "alert", "crit", "error",
-                                       "warning", "notice", "info", "debug" ]:
+        if self.level and self.level not in [
+            "emerg",
+            "alert",
+            "crit",
+            "error",
+            "warning",
+            "notice",
+            "info",
+            "debug",
+        ]:
             raise FirewallError(errors.INVALID_LOG_LEVEL, self.level)
 
-        if self.limit is not None:
-            self.limit.check()
+    def __lt__(self, other):
+        if self.prefix < other.prefix:
+            return True
+        elif self.level < other.level:
+            return True
+        elif lt_objects(self.limit, other.limit):
+            return True
 
-class Rich_NFLog(object):
-    def __init__(self, group=None, prefix=None, queue_size=None, limit=None):
-        self.group = group
-        self.prefix = prefix
-        self.threshold = queue_size
-        self.limit = limit
+        return False
 
     def __str__(self):
-        return 'nflog%s%s%s%s' % \
-            (' group="%s"' % (self.group) if self.group else "",
-             ' prefix="%s"' % (self.prefix) if self.prefix else "",
-             ' queue-size="%s"' % (self.threshold) if self.threshold else "",
-             " %s" % self.limit if self.limit else "")
+        return "log%s%s%s" % (
+            ' prefix="%s"' % (self.prefix) if self.prefix else "",
+            ' level="%s"' % (self.level) if self.level else "",
+            " %s" % self.limit if self.limit else "",
+        )
 
-    def check(self):
+
+@dataclass(frozen=True)
+class Rich_NFLog:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    group: int
+    prefix: str
+    threshold: int
+    limit: Rich_Limit = None
+
+    def __post_init__(self):
+        if self.group is None:
+            object.__setattr__(self, "group", 0)
+        if self.prefix is None:
+            object.__setattr__(self, "prefix", "")
+        if self.threshold is None:
+            object.__setattr__(self, "threshold", 0)
+
         if self.group and not functions.checkUINT16(self.group):
-            raise FirewallError(errors.INVALID_NFLOG_GROUP, "nflog 'group' must be an integer between 0 and 65535.")
+            raise FirewallError(
+                errors.INVALID_NFLOG_GROUP,
+                "nflog 'group' must be an integer between 0 and 65535.",
+            )
+        object.__setattr__(self, "group", int(str(self.group), 0))
 
         if self.prefix and len(self.prefix) > 127:
-            raise FirewallError(errors.INVALID_LOG_PREFIX, "maximum accepted length of 'prefix' is 127.")
+            raise FirewallError(
+                errors.INVALID_LOG_PREFIX, "maximum accepted length of 'prefix' is 127."
+            )
 
         if self.threshold and not functions.checkUINT16(self.threshold):
-            raise FirewallError(errors.INVALID_NFLOG_QUEUE, "nflog 'queue-size' must be an integer between 0 and 65535.")
+            raise FirewallError(
+                errors.INVALID_NFLOG_QUEUE,
+                "nflog 'queue-size' must be an integer between 0 and 65535.",
+            )
+        object.__setattr__(self, "threshold", int(str(self.threshold), 0))
 
-        if self.limit is not None:
-            self.limit.check()
+    def __lt__(self, other):
+        if self.group < other.group:
+            return True
+        elif self.prefix < other.prefix:
+            return True
+        elif self.threshold < other.threshold:
+            return True
+        elif lt_objects(self.limit, other.limit):
+            return True
 
-class Rich_Audit(object):
-    def __init__(self, limit=None):
-        #TODO check default level in iptables
-        self.limit = limit
+        return False
 
     def __str__(self):
-        return 'audit%s' % (" %s" % self.limit if self.limit else "")
+        return "nflog%s%s%s%s" % (
+            ' group="%s"' % (self.group) if self.group else "",
+            ' prefix="%s"' % (self.prefix) if self.prefix else "",
+            ' queue-size="%s"' % (self.threshold) if self.threshold else "",
+            " %s" % self.limit if self.limit else "",
+        )
 
-class Rich_Accept(object):
-    def __init__(self, limit=None):
-        self.limit = limit
+
+@dataclass(frozen=True)
+class Rich_Audit:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    limit: Rich_Limit = None
+
+    def __lt__(self, other):
+        if lt_objects(self.limit, other.limit):
+            return True
+
+        return False
+
+    def __str__(self):
+        return "audit%s" % (" %s" % self.limit if self.limit else "")
+
+
+@dataclass(frozen=True)
+class Rich_Accept:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    limit: Rich_Limit = None
+
+    def __lt__(self, other):
+        if lt_objects(self.limit, other.limit):
+            return True
+
+        return False
 
     def __str__(self):
         return "accept%s" % (" %s" % self.limit if self.limit else "")
 
-class Rich_Reject(object):
-    def __init__(self, _type=None, limit=None):
-        self.type = _type
-        self.limit = limit
+
+@dataclass(frozen=True)
+class Rich_Reject:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    type: str = ""
+    limit: Rich_Limit = None
+
+    def __lt__(self, other):
+        if self.type < other.type:
+            return True
+        elif lt_objects(self.limit, other.limit):
+            return True
+
+        return False
 
     def __str__(self):
-        return "reject%s%s" % (' type="%s"' % self.type if self.type else "",
-                               " %s" % self.limit if self.limit else "")
+        return "reject%s%s" % (
+            ' type="%s"' % self.type if self.type else "",
+            " %s" % self.limit if self.limit else "",
+        )
 
-    def check(self, family):
-        if self.type:
-            if not family:
-                raise FirewallError(errors.INVALID_RULE, "When using reject type you must specify also rule family.")
-            if family in ['ipv4', 'ipv6'] and \
-               self.type not in REJECT_TYPES[family]:
-                valid_types = ", ".join(REJECT_TYPES[family])
-                raise FirewallError(errors.INVALID_RULE, "Wrong reject type %s.\nUse one of: %s." % (self.type, valid_types))
 
-class Rich_Drop(Rich_Accept):
+@dataclass(frozen=True)
+class Rich_Drop:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
+
+    limit: Rich_Limit = None
+
+    def __lt__(self, other):
+        if lt_objects(self.limit, other.limit):
+            return True
+
+        return False
+
     def __str__(self):
         return "drop%s" % (" %s" % self.limit if self.limit else "")
 
 
-class Rich_Mark(object):
-    def __init__(self, _set, limit=None):
-        self.set = _set
-        self.limit = limit
+@dataclass(frozen=True)
+class Rich_Mark:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
 
-    def __str__(self):
-        return "mark set=%s%s" % (self.set,
-                                  " %s" % self.limit if self.limit else "")
+    set: str
+    limit: Rich_Limit = None
 
-    def check(self):
+    def __post_init__(self):
         if self.set is not None:
             x = self.set
         else:
@@ -268,8 +582,9 @@ class Rich_Mark(object):
             splits = x.split("/")
             if len(splits) != 2:
                 raise FirewallError(errors.INVALID_MARK, x)
-            if not functions.checkUINT32(splits[0]) or \
-               not functions.checkUINT32(splits[1]):
+            if not functions.checkUINT32(splits[0]) or not functions.checkUINT32(
+                splits[1]
+            ):
                 # value and mask are uint32
                 raise FirewallError(errors.INVALID_MARK, x)
         else:
@@ -277,517 +592,611 @@ class Rich_Mark(object):
                 # value is uint32
                 raise FirewallError(errors.INVALID_MARK, x)
 
-class Rich_Limit(object):
-    def __init__(self, value):
-        self.value = value
-        if "/" in self.value:
-            splits = self.value.split("/")
-            if len(splits) == 2 and \
-               splits[1] in [ "second", "minute", "hour", "day" ]:
-                self.value = "%s/%s" % (splits[0], splits[1][:1])
+    def __lt__(self, other):
+        if self.set < other.set:
+            return True
+        elif lt_objects(self.limit, other.limit):
+            return True
 
-    def check(self):
-        splits = None
-        if "/" in self.value:
-            splits = self.value.split("/")
-        if not splits or len(splits) != 2:
-            raise FirewallError(errors.INVALID_LIMIT, self.value)
-        (rate, duration) = splits
-        try:
-            rate = int(rate)
-        except:
-            raise FirewallError(errors.INVALID_LIMIT, self.value)
-
-        if rate < 1 or duration not in [ "s", "m", "h", "d" ]:
-            raise FirewallError(errors.INVALID_LIMIT, self.value)
-
-        mult = 1
-        if duration == "s":
-            mult = 1
-        elif duration == "m":
-            mult = 60
-        elif duration == "h":
-            mult = 60*60
-        elif duration == "d":
-            mult = 24*60*60
-
-        if 10000 * mult / rate == 0:
-            raise FirewallError(errors.INVALID_LIMIT,
-                                "%s too fast" % self.value)
-
-        if rate == 1 and duration == "d":
-            # iptables (v1.4.21) doesn't accept 1/d
-            raise FirewallError(errors.INVALID_LIMIT,
-                                "%s too slow" % self.value)
+        return False
 
     def __str__(self):
-        return 'limit value="%s"' % (self.value)
+        return "mark set=%s%s" % (self.set, " %s" % self.limit if self.limit else "")
 
-    def command(self):
-        return ''
 
-class Rich_Rule(object):
-    priority_min = -32768
-    priority_max =  32767
+@dataclass(frozen=True)
+class Rich_Rule:
+    """This object only holds data and is read-only after init. It is also
+    hashable and can be used as a dictionary key."""
 
-    def __init__(self, family=None, rule_str=None, priority=0):
-        if family is not None:
-            self.family = str(family)
-        else:
-            self.family = None
+    priority_min: ClassVar[int] = -32768
+    priority_max: ClassVar[int] = 32767
 
-        self.priority = priority
-        self.source = None
-        self.destination = None
-        self.element = None
-        self.log = None
-        self.audit = None
-        self.action = None
+    rule_str: InitVar[str] = None
+    family: str = ""
+    priority: int = 0
+    source: Rich_Source = None
+    destination: Rich_Destination = None
+    element: [
+        Rich_Protocol,
+        Rich_Tcp_Mss_Clamp,
+        Rich_Service,
+        Rich_Port,
+        Rich_SourcePort,
+        Rich_ForwardPort,
+        Rich_IcmpBlock,
+        Rich_IcmpType,
+        Rich_Masquerade,
+    ] = None
+    log: Rich_Log = None
+    audit: Rich_Audit = None
+    action: [Rich_Accept, Rich_Reject, Rich_Drop, Rich_Mark] = None
 
-        if rule_str:
+    def __post_init__(self, rule_str):
+        if self.family is None:
+            object.__setattr__(self, "family", "")
+        if self.priority is None:
+            object.__setattr__(self, "priority", 0)
+
+        if rule_str is not None:
+            # If we're being built from a rule_str then we should not be passed
+            # other arguments.
+            if any(
+                [
+                    self.family,
+                    self.priority,
+                    self.source,
+                    self.destination,
+                    self.element,
+                    self.log,
+                    self.audit,
+                    self.action,
+                ]
+            ):
+                raise BugError(
+                    "May not specify other arguments if constructing object using 'rule_str'."
+                )
+
             self._import_from_string(rule_str)
+            self.check()
 
-    def _lexer(self, rule_str):
-        """ Lexical analysis """
+    def __lt__(self, other):
+        lt_functions = [
+            lt_priority,
+            lt_family,
+            lt_source,
+            lt_destination,
+            lt_element,
+            lt_log,
+            lt_audit,
+            lt_action,
+        ]
+
+        for _lt in lt_functions:
+            if _lt(self, other):
+                return True
+            elif _lt(other, self):
+                return False
+
+        return False
+
+    @staticmethod
+    def _lexer(rule_str):
+        """Lexical analysis"""
         tokens = []
 
         for r in functions.splitArgs(rule_str):
             if "=" in r:
-                attr = r.split('=')
+                attr = r.split("=")
                 if len(attr) != 2 or not attr[0] or not attr[1]:
-                    raise FirewallError(errors.INVALID_RULE,
-                                        'internal error in _lexer(): %s' % r)
-                tokens.append({'attr_name':attr[0], 'attr_value':attr[1]})
+                    raise FirewallError(
+                        errors.INVALID_RULE, "internal error in _lexer(): %s" % r
+                    )
+                tokens.append({"attr_name": attr[0], "attr_value": attr[1]})
             else:
-                tokens.append({'element':r})
-        tokens.append({'element':'EOL'})
+                tokens.append({"element": r})
+        tokens.append({"element": EOL})
 
         return tokens
 
     def _import_from_string(self, rule_str):
         if not rule_str:
-            raise FirewallError(errors.INVALID_RULE, 'empty rule')
+            raise FirewallError(errors.INVALID_RULE, "empty rule")
 
         rule_str = functions.stripNonPrintableCharacters(rule_str)
 
-        self.priority = 0
-        self.family = None
-        self.source = None
-        self.destination = None
-        self.element = None
-        self.log = None
-        self.audit = None
-        self.action = None
-
         tokens = self._lexer(rule_str)
-        if tokens and tokens[0].get('element')  == 'EOL':
-            raise FirewallError(errors.INVALID_RULE, 'empty rule')
+        if tokens and tokens[0].get("element") is EOL:
+            raise FirewallError(errors.INVALID_RULE, "empty rule")
 
-        attrs = {}       # attributes of elements
-        in_elements = [] # stack with elements we are in
-        index = 0        # index into tokens
-        while not (tokens[index].get('element')  == 'EOL' and in_elements == ['rule']):
-            element = tokens[index].get('element')
-            attr_name = tokens[index].get('attr_name')
-            attr_value = tokens[index].get('attr_value')
-            #print ("in_elements: ", in_elements)
-            #print ("index: %s, element: %s, attribute: %s=%s" % (index, element, attr_name, attr_value))
-            if attr_name:     # attribute
-                if attr_name not in ['priority', 'family', 'address', 'mac', 'ipset',
-                                     'invert', 'value',
-                                     'port', 'protocol', 'to-port', 'to-addr',
-                                     'name', 'group', 'prefix', 'level', 'queue-size', 'type',
-                                     'set']:
-                    raise FirewallError(errors.INVALID_RULE, "bad attribute '%s'" % attr_name)
-            else:             # element
-                if element in ['rule', 'source', 'destination', 'protocol',
-                               'service', 'port', 'icmp-block', 'icmp-type', 'masquerade',
-                               'forward-port', 'source-port', 'log', 'nflog', 'audit',
-                               'accept', 'drop', 'reject', 'mark', 'limit', 'not', 'NOT', 'EOL', 'tcp-mss-clamp']:
-                    if element == 'source' and self.source:
-                        raise FirewallError(errors.INVALID_RULE, "more than one 'source' element")
-                    elif element == 'destination' and self.destination:
-                        raise FirewallError(errors.INVALID_RULE, "more than one 'destination' element")
-                    elif element in ['protocol', 'service', 'port',
-                                     'icmp-block', 'icmp-type',
-                                     'masquerade', 'forward-port',
-                                     'source-port'] and self.element:
-                        raise FirewallError(errors.INVALID_RULE, "more than one element. There cannot be both '%s' and '%s' in one rule." % (element, self.element))
-                    elif element in ['log', 'nflog'] and self.log:
-                        raise FirewallError(errors.INVALID_RULE, "more than one logging element")
-                    elif element == 'audit' and self.audit:
-                        raise FirewallError(errors.INVALID_RULE, "more than one 'audit' element")
-                    elif element in ['accept', 'drop', 'reject', 'mark'] and self.action:
-                        raise FirewallError(errors.INVALID_RULE, "more than one 'action' element. There cannot be both '%s' and '%s' in one rule." % (element, self.action))
+        attrs = {}  # attributes of elements
+        in_elements = []  # stack with elements we are in
+        index = 0  # index into tokens
+        while not (tokens[index].get("element") is EOL and in_elements == ["rule"]):
+            current_element = tokens[index].get("element")
+            attr_name = tokens[index].get("attr_name")
+            attr_value = tokens[index].get("attr_value")
+            # print ("in_elements: ", in_elements)
+            # print ("index: %s, element: %s, attribute: %s=%s" % (index, element, attr_name, attr_value))
+            if attr_name:  # attribute
+                if attr_name not in [
+                    "priority",
+                    "family",
+                    "address",
+                    "mac",
+                    "ipset",
+                    "invert",
+                    "value",
+                    "port",
+                    "protocol",
+                    "to-port",
+                    "to-addr",
+                    "name",
+                    "group",
+                    "prefix",
+                    "level",
+                    "queue-size",
+                    "type",
+                    "set",
+                    "burst",
+                ]:
+                    raise FirewallError(
+                        errors.INVALID_RULE, "bad attribute '%s'" % attr_name
+                    )
+            else:  # element
+                if current_element in [
+                    "rule",
+                    "source",
+                    "destination",
+                    "protocol",
+                    "service",
+                    "port",
+                    "icmp-block",
+                    "icmp-type",
+                    "masquerade",
+                    "forward-port",
+                    "source-port",
+                    "log",
+                    "nflog",
+                    "audit",
+                    "accept",
+                    "drop",
+                    "reject",
+                    "mark",
+                    "limit",
+                    "not",
+                    "NOT",
+                    EOL,
+                    "tcp-mss-clamp",
+                ]:
+                    if current_element == "source" and self.source:
+                        raise FirewallError(
+                            errors.INVALID_RULE, "more than one 'source' element"
+                        )
+                    elif current_element == "destination" and self.destination:
+                        raise FirewallError(
+                            errors.INVALID_RULE, "more than one 'destination' element"
+                        )
+                    elif (
+                        current_element
+                        in [
+                            "protocol",
+                            "service",
+                            "port",
+                            "icmp-block",
+                            "icmp-type",
+                            "masquerade",
+                            "forward-port",
+                            "source-port",
+                        ]
+                        and self.element
+                    ):
+                        raise FirewallError(
+                            errors.INVALID_RULE,
+                            "more than one element. There cannot be both '%s' and '%s' in one rule."
+                            % (current_element, self.element),
+                        )
+                    elif current_element in ["log", "nflog"] and self.log:
+                        raise FirewallError(
+                            errors.INVALID_RULE, "more than one logging element"
+                        )
+                    elif current_element == "audit" and self.audit:
+                        raise FirewallError(
+                            errors.INVALID_RULE, "more than one 'audit' element"
+                        )
+                    elif (
+                        current_element in ["accept", "drop", "reject", "mark"]
+                        and self.action
+                    ):
+                        raise FirewallError(
+                            errors.INVALID_RULE,
+                            "more than one 'action' element. There cannot be both '%s' and '%s' in one rule."
+                            % (current_element, self.action),
+                        )
                 else:
-                    raise FirewallError(errors.INVALID_RULE, "unknown element %s" % element)
+                    raise FirewallError(
+                        errors.INVALID_RULE, "unknown element %s" % current_element
+                    )
 
-            in_element = in_elements[len(in_elements)-1] if len(in_elements) > 0 else ''
+            in_element = (
+                in_elements[len(in_elements) - 1] if len(in_elements) > 0 else ""
+            )
 
-            if in_element == '':
-                if not element and attr_name:
-                    if attr_name == 'family':
-                        raise FirewallError(errors.INVALID_RULE, "'family' outside of rule. Use 'rule family=...'.")
-                    elif attr_name == 'priority':
-                        raise FirewallError(errors.INVALID_RULE, "'priority' outside of rule. Use 'rule priority=...'.")
+            if in_element == "":
+                if not current_element and attr_name:
+                    if attr_name == "family":
+                        raise FirewallError(
+                            errors.INVALID_RULE,
+                            "'family' outside of rule. Use 'rule family=...'.",
+                        )
+                    elif attr_name == "priority":
+                        raise FirewallError(
+                            errors.INVALID_RULE,
+                            "'priority' outside of rule. Use 'rule priority=...'.",
+                        )
                     else:
-                        raise FirewallError(errors.INVALID_RULE, "'%s' outside of any element. Use 'rule <element> %s= ...'." % (attr_name, attr_name))
-                elif 'rule' not in element:
-                    raise FirewallError(errors.INVALID_RULE, "'%s' outside of rule. Use 'rule ... %s ...'." % (element, element))
+                        raise FirewallError(
+                            errors.INVALID_RULE,
+                            "'%s' outside of any element. Use 'rule <element> %s= ...'."
+                            % (attr_name, attr_name),
+                        )
+                elif "rule" not in current_element:
+                    raise FirewallError(
+                        errors.INVALID_RULE,
+                        "'%s' outside of rule. Use 'rule ... %s ...'."
+                        % (current_element, current_element),
+                    )
                 else:
-                    in_elements.append('rule') # push into stack
-            elif in_element == 'rule':
-                if attr_name == 'family':
-                    if attr_value not in ['ipv4', 'ipv6']:
-                        raise FirewallError(errors.INVALID_RULE, "'family' attribute cannot have '%s' value. Use 'ipv4' or 'ipv6' instead." % attr_value)
-                    self.family = attr_value
-                elif attr_name == 'priority':
+                    in_elements.append("rule")  # push into stack
+            elif in_element == "rule":
+                if attr_name == "family":
+                    if attr_value not in ["ipv4", "ipv6"]:
+                        raise FirewallError(
+                            errors.INVALID_RULE,
+                            "'family' attribute cannot have '%s' value. Use 'ipv4' or 'ipv6' instead."
+                            % attr_value,
+                        )
+                    object.__setattr__(self, "family", attr_value)
+                elif attr_name == "priority":
                     try:
-                        self.priority = int(attr_value)
+                        object.__setattr__(self, "priority", int(attr_value))
                     except ValueError:
-                        raise FirewallError(errors.INVALID_PRIORITY, "invalid 'priority' attribute value '%s'." % attr_value)
+                        raise FirewallError(
+                            errors.INVALID_PRIORITY,
+                            "invalid 'priority' attribute value '%s'." % attr_value,
+                        )
                 elif attr_name:
-                    if attr_name == 'protocol':
+                    if attr_name == "protocol":
                         err_msg = "wrong 'protocol' usage. Use either 'rule protocol value=...' or  'rule [forward-]port protocol=...'."
                     else:
-                        err_msg = "attribute '%s' outside of any element. Use 'rule <element> %s= ...'." % (attr_name, attr_name)
+                        err_msg = (
+                            "attribute '%s' outside of any element. Use 'rule <element> %s= ...'."
+                            % (attr_name, attr_name)
+                        )
                     raise FirewallError(errors.INVALID_RULE, err_msg)
                 else:
-                    in_elements.append(element) # push into stack
-            elif in_element == 'source':
-                if attr_name in ['address', 'mac', 'ipset', 'invert']:
+                    in_elements.append(current_element)  # push into stack
+            elif in_element == "source":
+                if attr_name in ["address", "mac", "ipset", "invert"]:
                     attrs[attr_name] = attr_value
-                elif element in ['not', 'NOT']:
-                    attrs['invert'] = True
+                elif current_element in ["not", "NOT"]:
+                    attrs["invert"] = True
                 else:
-                    self.source = Rich_Source(attrs.get('address'), attrs.get('mac'), attrs.get('ipset'), attrs.get('invert', False))
-                    in_elements.pop() # source
+                    object.__setattr__(
+                        self,
+                        "source",
+                        Rich_Source(
+                            attrs.get("address"),
+                            attrs.get("mac"),
+                            attrs.get("ipset"),
+                            attrs.get("invert", False),
+                        ),
+                    )
+                    in_elements.pop()  # source
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'destination':
-                if attr_name in ['address', 'ipset', 'invert']:
+                    index = index - 1  # return token to input
+            elif in_element == "destination":
+                if attr_name in ["address", "ipset", "invert"]:
                     attrs[attr_name] = attr_value
-                elif element in ['not', 'NOT']:
-                    attrs['invert'] = True
+                elif current_element in ["not", "NOT"]:
+                    attrs["invert"] = True
                 else:
-                    self.destination = Rich_Destination(attrs.get('address'), attrs.get('ipset'), attrs.get('invert', False))
-                    in_elements.pop() # destination
+                    object.__setattr__(
+                        self,
+                        "destination",
+                        Rich_Destination(
+                            attrs.get("address"),
+                            attrs.get("ipset"),
+                            attrs.get("invert", False),
+                        ),
+                    )
+                    in_elements.pop()  # destination
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'protocol':
-                if attr_name == 'value':
-                    self.element = Rich_Protocol(attr_value)
-                    in_elements.pop() # protocol
+                    index = index - 1  # return token to input
+            elif in_element == "protocol":
+                if attr_name == "value":
+                    object.__setattr__(self, "element", Rich_Protocol(attr_value))
+                    in_elements.pop()  # protocol
                 else:
-                    raise FirewallError(errors.INVALID_RULE, "invalid 'protocol' element")
-            elif in_element == 'tcp-mss-clamp':
-                if attr_name == 'value':
+                    raise FirewallError(
+                        errors.INVALID_RULE, "invalid 'protocol' element"
+                    )
+            elif in_element == "tcp-mss-clamp":
+                if attr_name == "value":
                     attrs[attr_name] = attr_value
                 else:
-                    self.element = Rich_Tcp_Mss_Clamp(attrs.get('value'))
+                    object.__setattr__(
+                        self, "element", Rich_Tcp_Mss_Clamp(attrs.get("value"))
+                    )
                     in_elements.pop()
                     attrs.clear()
-                    index = index -1
-            elif in_element == 'service':
-                if attr_name == 'name':
-                    self.element = Rich_Service(attr_value)
-                    in_elements.pop() # service
+                    index = index - 1
+            elif in_element == "service":
+                if attr_name == "name":
+                    object.__setattr__(self, "element", Rich_Service(attr_value))
+                    in_elements.pop()  # service
                 else:
-                    raise FirewallError(errors.INVALID_RULE, "invalid 'service' element")
-            elif in_element == 'port':
-                if attr_name in ['port', 'protocol']:
+                    raise FirewallError(
+                        errors.INVALID_RULE, "invalid 'service' element"
+                    )
+            elif in_element == "port":
+                if attr_name in ["port", "protocol"]:
                     attrs[attr_name] = attr_value
                 else:
-                    self.element = Rich_Port(attrs.get('port'), attrs.get('protocol'))
-                    in_elements.pop() # port
+                    object.__setattr__(
+                        self,
+                        "element",
+                        Rich_Port(attrs.get("port"), attrs.get("protocol")),
+                    )
+                    in_elements.pop()  # port
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'icmp-block':
-                if attr_name == 'name':
-                    self.element = Rich_IcmpBlock(attr_value)
-                    in_elements.pop() # icmp-block
+                    index = index - 1  # return token to input
+            elif in_element == "icmp-block":
+                if attr_name == "name":
+                    object.__setattr__(self, "element", Rich_IcmpBlock(attr_value))
+                    in_elements.pop()  # icmp-block
                 else:
-                    raise FirewallError(errors.INVALID_RULE, "invalid 'icmp-block' element")
-            elif in_element == 'icmp-type':
-                if attr_name == 'name':
-                    self.element = Rich_IcmpType(attr_value)
-                    in_elements.pop() # icmp-type
+                    raise FirewallError(
+                        errors.INVALID_RULE, "invalid 'icmp-block' element"
+                    )
+            elif in_element == "icmp-type":
+                if attr_name == "name":
+                    object.__setattr__(self, "element", Rich_IcmpType(attr_value))
+                    in_elements.pop()  # icmp-type
                 else:
-                    raise FirewallError(errors.INVALID_RULE, "invalid 'icmp-type' element")
-            elif in_element == 'masquerade':
-                self.element = Rich_Masquerade()
+                    raise FirewallError(
+                        errors.INVALID_RULE, "invalid 'icmp-type' element"
+                    )
+            elif in_element == "masquerade":
+                object.__setattr__(self, "element", Rich_Masquerade())
                 in_elements.pop()
                 attrs.clear()
-                index = index -1 # return token to input
-            elif in_element == 'forward-port':
-                if attr_name in ['port', 'protocol', 'to-port', 'to-addr']:
+                index = index - 1  # return token to input
+            elif in_element == "forward-port":
+                if attr_name in ["port", "protocol", "to-port", "to-addr"]:
                     attrs[attr_name] = attr_value
                 else:
-                    self.element = Rich_ForwardPort(attrs.get('port'), attrs.get('protocol'), attrs.get('to-port'), attrs.get('to-addr'))
-                    in_elements.pop() # forward-port
+                    object.__setattr__(
+                        self,
+                        "element",
+                        Rich_ForwardPort(
+                            attrs.get("port"),
+                            attrs.get("protocol"),
+                            attrs.get("to-port"),
+                            attrs.get("to-addr"),
+                        ),
+                    )
+                    in_elements.pop()  # forward-port
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'source-port':
-                if attr_name in ['port', 'protocol']:
+                    index = index - 1  # return token to input
+            elif in_element == "source-port":
+                if attr_name in ["port", "protocol"]:
                     attrs[attr_name] = attr_value
                 else:
-                    self.element = Rich_SourcePort(attrs.get('port'), attrs.get('protocol'))
-                    in_elements.pop() # source-port
+                    object.__setattr__(
+                        self,
+                        "element",
+                        Rich_SourcePort(attrs.get("port"), attrs.get("protocol")),
+                    )
+                    in_elements.pop()  # source-port
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'log':
-                if attr_name in ['prefix', 'level']:
+                    index = index - 1  # return token to input
+            elif in_element == "log":
+                if attr_name in ["prefix", "level"]:
                     attrs[attr_name] = attr_value
-                elif element == 'limit':
-                    in_elements.append('limit')
+                elif current_element == "limit":
+                    in_elements.append("limit")
                 else:
-                    self.log = Rich_Log(attrs.get('prefix'), attrs.get('level'), attrs.get('limit'))
-                    in_elements.pop() # log
+                    object.__setattr__(
+                        self,
+                        "log",
+                        Rich_Log(
+                            attrs.get("prefix"), attrs.get("level"), attrs.get("limit")
+                        ),
+                    )
+                    in_elements.pop()  # log
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'nflog':
-                if attr_name in ['group', 'prefix', 'queue-size']:
+                    index = index - 1  # return token to input
+            elif in_element == "nflog":
+                if attr_name in ["group", "prefix", "queue-size"]:
                     attrs[attr_name] = attr_value
-                elif element == 'limit':
-                    in_elements.append('limit')
+                elif current_element == "limit":
+                    in_elements.append("limit")
                 else:
-                    self.log = Rich_NFLog(attrs.get('group'), attrs.get('prefix'), attrs.get('queue-size'), attrs.get('limit'))
-                    in_elements.pop() # nflog
+                    object.__setattr__(
+                        self,
+                        "log",
+                        Rich_NFLog(
+                            attrs.get("group"),
+                            attrs.get("prefix"),
+                            attrs.get("queue-size"),
+                            attrs.get("limit"),
+                        ),
+                    )
+                    in_elements.pop()  # nflog
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'audit':
-                if element == 'limit':
-                    in_elements.append('limit')
+                    index = index - 1  # return token to input
+            elif in_element == "audit":
+                if current_element == "limit":
+                    in_elements.append("limit")
                 else:
-                    self.audit = Rich_Audit(attrs.get('limit'))
-                    in_elements.pop() # audit
+                    object.__setattr__(self, "audit", Rich_Audit(attrs.get("limit")))
+                    in_elements.pop()  # audit
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'accept':
-                if element == 'limit':
-                    in_elements.append('limit')
+                    index = index - 1  # return token to input
+            elif in_element == "accept":
+                if current_element == "limit":
+                    in_elements.append("limit")
                 else:
-                    self.action = Rich_Accept(attrs.get('limit'))
-                    in_elements.pop() # accept
+                    object.__setattr__(self, "action", Rich_Accept(attrs.get("limit")))
+                    in_elements.pop()  # accept
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'drop':
-                if element == 'limit':
-                    in_elements.append('limit')
+                    index = index - 1  # return token to input
+            elif in_element == "drop":
+                if current_element == "limit":
+                    in_elements.append("limit")
                 else:
-                    self.action = Rich_Drop(attrs.get('limit'))
-                    in_elements.pop() # drop
+                    object.__setattr__(self, "action", Rich_Drop(attrs.get("limit")))
+                    in_elements.pop()  # drop
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'reject':
-                if attr_name == 'type':
+                    index = index - 1  # return token to input
+            elif in_element == "reject":
+                if attr_name == "type":
                     attrs[attr_name] = attr_value
-                elif element == 'limit':
-                    in_elements.append('limit')
+                elif current_element == "limit":
+                    in_elements.append("limit")
                 else:
-                    self.action = Rich_Reject(attrs.get('type'), attrs.get('limit'))
-                    in_elements.pop() # accept
+                    object.__setattr__(
+                        self,
+                        "action",
+                        Rich_Reject(attrs.get("type"), attrs.get("limit")),
+                    )
+                    in_elements.pop()  # accept
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'mark':
-                if attr_name == 'set':
+                    index = index - 1  # return token to input
+            elif in_element == "mark":
+                if attr_name == "set":
                     attrs[attr_name] = attr_value
-                elif element == 'limit':
-                    in_elements.append('limit')
+                elif current_element == "limit":
+                    in_elements.append("limit")
                 else:
-                    self.action = Rich_Mark(attrs.get('set'),
-                                            attrs.get('limit'))
-                    in_elements.pop() # accept
+                    object.__setattr__(
+                        self, "action", Rich_Mark(attrs.get("set"), attrs.get("limit"))
+                    )
+                    in_elements.pop()  # accept
                     attrs.clear()
-                    index = index -1 # return token to input
-            elif in_element == 'limit':
-                if attr_name == 'value':
-                    attrs['limit'] = Rich_Limit(attr_value)
-                    in_elements.pop() # limit
+                    index = index - 1  # return token to input
+            elif in_element == "limit":
+                if attr_name in ["value", "burst"]:
+                    attrs[f"limit.{attr_name}"] = attr_value
                 else:
-                    raise FirewallError(errors.INVALID_RULE, "invalid 'limit' element")
+                    if "limit.value" not in attrs:
+                        raise FirewallError(
+                            errors.INVALID_RULE, "invalid 'limit' element"
+                        )
+                    attrs["limit"] = Rich_Limit(
+                        attrs["limit.value"], attrs.get("limit.burst")
+                    )
+                    attrs.pop("limit.value", "")
+                    attrs.pop("limit.burst", "")
+                    in_elements.pop()  # limit
+                    index = index - 1  # return token to input
 
             index = index + 1
 
-        self.check()
-
     def check(self):
-        if self.family is not None and self.family not in [ "ipv4", "ipv6" ]:
-            raise FirewallError(errors.INVALID_FAMILY, self.family)
-        if self.family is None:
-            if (self.source is not None and self.source.addr is not None) or \
-               self.destination is not None:
+        if self.family:
+            if self.family not in ["ipv4", "ipv6"]:
+                raise FirewallError(errors.INVALID_FAMILY, self.family)
+        else:
+            if (
+                self.source is not None and self.source.addr
+            ) or self.destination is not None:
                 raise FirewallError(errors.MISSING_FAMILY)
-            if type(self.element) == Rich_ForwardPort:
+            if isinstance(self.element, Rich_ForwardPort):
                 raise FirewallError(errors.MISSING_FAMILY)
 
         if self.priority < self.priority_min or self.priority > self.priority_max:
-            raise FirewallError(errors.INVALID_PRIORITY, "'priority' attribute must be between %d and %d." \
-                                                         % (self.priority_min, self.priority_max))
+            raise FirewallError(
+                errors.INVALID_PRIORITY,
+                "'priority' attribute must be between %d and %d."
+                % (self.priority_min, self.priority_max),
+            )
 
-        if self.element is None and \
-           (self.log is None or (self.log is not None and self.priority == 0)):
+        if self.element is None and (
+            self.log is None or (self.log is not None and self.priority == 0)
+        ):
             if self.action is None:
                 raise FirewallError(errors.INVALID_RULE, "no element, no action")
             if self.source is None and self.destination is None and self.priority == 0:
-                raise FirewallError(errors.INVALID_RULE, "no element, no source, no destination")
+                raise FirewallError(
+                    errors.INVALID_RULE, "no element, no source, no destination"
+                )
 
-        if type(self.element) not in [ Rich_IcmpBlock,
-                                       Rich_ForwardPort,
-                                       Rich_Masquerade,
-                                       Rich_Tcp_Mss_Clamp ]:
-            if self.log is None and self.audit is None and \
-                    self.action is None:
+        if type(self.element) not in [
+            Rich_IcmpBlock,
+            Rich_ForwardPort,
+            Rich_Masquerade,
+            Rich_Tcp_Mss_Clamp,
+        ]:
+            if self.log is None and self.audit is None and self.action is None:
                 raise FirewallError(errors.INVALID_RULE, "no action, no log, no audit")
 
-        # source
-        if self.source is not None:
-            if self.source.addr is not None:
-                if self.family is None:
-                    raise FirewallError(errors.INVALID_FAMILY)
-                if self.source.mac is not None:
-                    raise FirewallError(errors.INVALID_RULE, "address and mac")
-                if self.source.ipset is not None:
-                    raise FirewallError(errors.INVALID_RULE, "address and ipset")
-                if not functions.check_address(self.family, self.source.addr):
-                    raise FirewallError(errors.INVALID_ADDR, str(self.source.addr))
+        if self.source and self.source.addr:
+            if not self.family:
+                raise FirewallError(errors.INVALID_FAMILY)
+            if not functions.check_address(self.family, self.source.addr):
+                raise FirewallError(errors.INVALID_ADDR, str(self.source.addr))
 
-            elif self.source.mac is not None:
-                if self.source.ipset is not None:
-                    raise FirewallError(errors.INVALID_RULE, "mac and ipset")
-                if not functions.check_mac(self.source.mac):
-                    raise FirewallError(errors.INVALID_MAC, str(self.source.mac))
+        if self.destination and self.destination.addr:
+            if not functions.check_address(self.family, self.destination.addr):
+                raise FirewallError(errors.INVALID_ADDR, str(self.destination.addr))
 
-            elif self.source.ipset is not None:
-                if not check_ipset_name(self.source.ipset):
-                    raise FirewallError(errors.INVALID_IPSET, str(self.source.ipset))
-
-            else:
-                raise FirewallError(errors.INVALID_RULE, "invalid source")
-
-        # destination
-        if self.destination is not None:
-            if self.destination.addr is not None:
-                if self.family is None:
-                    raise FirewallError(errors.INVALID_FAMILY)
-                if self.destination.ipset is not None:
-                    raise FirewallError(errors.INVALID_DESTINATION, "address and ipset")
-                if not functions.check_address(self.family, self.destination.addr):
-                    raise FirewallError(errors.INVALID_ADDR, str(self.destination.addr))
-
-            elif self.destination.ipset is not None:
-                if not check_ipset_name(self.destination.ipset):
-                    raise FirewallError(errors.INVALID_IPSET, str(self.destination.ipset))
-
-            else:
-                raise FirewallError(errors.INVALID_RULE, "invalid destination")
-
-        # service
-        if type(self.element) == Rich_Service:
-            # service availability needs to be checked in Firewall, here is no
-            # knowledge about this, therefore only simple check
-            if self.element.name is None or len(self.element.name) < 1:
-                raise FirewallError(errors.INVALID_SERVICE, str(self.element.name))
-
-        # port
-        elif type(self.element) == Rich_Port:
-            if not functions.check_port(self.element.port):
-                raise FirewallError(errors.INVALID_PORT, self.element.port)
-            if self.element.protocol not in [ "tcp", "udp", "sctp", "dccp" ]:
-                raise FirewallError(errors.INVALID_PROTOCOL, self.element.protocol)
-
-        # protocol
-        elif type(self.element) == Rich_Protocol:
-            if not functions.checkProtocol(self.element.value):
-                raise FirewallError(errors.INVALID_PROTOCOL, self.element.value)
-
-        # masquerade
-        elif type(self.element) == Rich_Masquerade:
+        if isinstance(self.element, Rich_Masquerade):
             if self.action is not None:
                 raise FirewallError(errors.INVALID_RULE, "masquerade and action")
-            if self.source is not None and self.source.mac is not None:
+            if self.source is not None and self.source.mac:
                 raise FirewallError(errors.INVALID_RULE, "masquerade and mac source")
-
-        # icmp-block
-        elif type(self.element) == Rich_IcmpBlock:
-            # icmp type availability needs to be checked in Firewall, here is no
-            # knowledge about this, therefore only simple check
-            if self.element.name is None or len(self.element.name) < 1:
-                raise FirewallError(errors.INVALID_ICMPTYPE, str(self.element.name))
+        elif isinstance(self.element, Rich_IcmpBlock):
             if self.action:
                 raise FirewallError(errors.INVALID_RULE, "icmp-block and action")
-
-        # icmp-type
-        elif type(self.element) == Rich_IcmpType:
-            # icmp type availability needs to be checked in Firewall, here is no
-            # knowledge about this, therefore only simple check
-            if self.element.name is None or len(self.element.name) < 1:
-                raise FirewallError(errors.INVALID_ICMPTYPE, str(self.element.name))
-
-        # forward-port
-        elif type(self.element) == Rich_ForwardPort:
-            if not functions.check_port(self.element.port):
-                raise FirewallError(errors.INVALID_PORT, self.element.port)
-            if self.element.protocol not in [ "tcp", "udp", "sctp", "dccp" ]:
-                raise FirewallError(errors.INVALID_PROTOCOL, self.element.protocol)
-            if self.element.to_port == "" and self.element.to_address == "":
-                raise FirewallError(errors.INVALID_PORT, self.element.to_port)
-            if self.element.to_port != "" and \
-                    not functions.check_port(self.element.to_port):
-                raise FirewallError(errors.INVALID_PORT, self.element.to_port)
-            if self.element.to_address != "" and \
-                    not functions.check_single_address(self.family,
-                                                       self.element.to_address):
+        elif isinstance(self.element, Rich_ForwardPort):
+            if self.element.to_address != "" and not functions.check_single_address(
+                self.family, self.element.to_address
+            ):
                 raise FirewallError(errors.INVALID_ADDR, self.element.to_address)
-            if self.family is None:
+            if not self.family:
                 raise FirewallError(errors.INVALID_FAMILY)
             if self.action is not None:
                 raise FirewallError(errors.INVALID_RULE, "forward-port and action")
-
-        # source-port
-        elif type(self.element) == Rich_SourcePort:
-            if not functions.check_port(self.element.port):
-                raise FirewallError(errors.INVALID_PORT, self.element.port)
-            if self.element.protocol not in [ "tcp", "udp", "sctp", "dccp" ]:
-                raise FirewallError(errors.INVALID_PROTOCOL, self.element.protocol)
-
-        # tcp-mss-clamp
-        elif type(self.element) == Rich_Tcp_Mss_Clamp:
+        elif isinstance(self.element, Rich_Tcp_Mss_Clamp):
             if self.action is not None:
-                raise FirewallError(errors.INVALID_RULE, "tcp-mss-clamp and %s are mutually exclusive" % self.action)
-            if self.element.value:
-                if not functions.checkTcpMssClamp(self.element.value):
-                    raise FirewallError(errors.INVALID_RULE, self.element.value)
+                raise FirewallError(
+                    errors.INVALID_RULE,
+                    "tcp-mss-clamp and %s are mutually exclusive" % self.action,
+                )
 
-        # other element and not empty?
-        elif self.element is not None:
-            raise FirewallError(errors.INVALID_RULE, "Unknown element %s" %
-                                type(self.element))
-
-        # log
-        if self.log is not None:
-            self.log.check()
-
-        # audit
         if self.audit is not None:
-            if type(self.action) not in [ Rich_Accept, Rich_Reject, Rich_Drop ]:
+            if type(self.action) not in [Rich_Accept, Rich_Reject, Rich_Drop]:
                 raise FirewallError(errors.INVALID_AUDIT_TYPE, type(self.action))
 
-            if self.audit.limit is not None:
-                self.audit.limit.check()
-
-        # action
-        if self.action is not None:
-            if type(self.action) == Rich_Reject:
-                self.action.check(self.family)
-            elif type(self.action) == Rich_Mark:
-                self.action.check()
-
-            if self.action.limit is not None:
-                self.action.limit.check()
+        if isinstance(self.action, Rich_Reject):
+            if self.action.type:
+                if self.family not in ["ipv4", "ipv6"]:
+                    raise FirewallError(
+                        errors.INVALID_RULE,
+                        "When using reject type you must specify also rule family.",
+                    )
+                if self.action.type not in REJECT_TYPES[self.family]:
+                    valid_types = ", ".join(REJECT_TYPES[self.family])
+                    raise FirewallError(
+                        errors.INVALID_RULE,
+                        "Wrong reject type %s.\nUse one of: %s."
+                        % (self.action.type, valid_types),
+                    )
 
     def __str__(self):
-        ret = 'rule'
+        ret = "rule"
         if self.priority:
             ret += ' priority="%d"' % self.priority
         if self.family:
@@ -806,8 +1215,3 @@ class Rich_Rule(object):
             ret += " %s" % self.action
 
         return ret
-
-
-#class Rich_RawRule(object):
-#class Rich_RuleSet(object):
-#class Rich_AddressList(object):

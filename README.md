@@ -1,17 +1,17 @@
 [![Build status](https://github.com/firewalld/firewalld/workflows/testsuite/badge.svg)](https://github.com/firewalld/firewalld/actions/workflows/testsuite.yml?query=event%3Apush+workflow%3Atestsuite)
-[![Integration status](https://github.com/firewalld/firewalld/workflows/integration%20testsuite/badge.svg)](https://github.com/firewalld/firewalld/actions?query=event%3Apush+branch%3Amaster+workflow%3Aintegration-testsuite)
-[![Source status](https://github.com/firewalld/firewalld/workflows/source%20code%20and%20build%20checks/badge.svg)](https://github.com/firewalld/firewalld/actions?query=event%3Apush+branch%3Amaster+workflow%3Asource-checks)
+[![Integration status](https://github.com/firewalld/firewalld/workflows/integration%20testsuite/badge.svg)](https://github.com/firewalld/firewalld/actions?query=event%3Apush+workflow%3Aintegration-testsuite)
+[![Source status](https://github.com/firewalld/firewalld/workflows/source%20code%20and%20build%20checks/badge.svg)](https://github.com/firewalld/firewalld/actions?query=event%3Apush+workflow%3Asource-checks)
 
 
 FirewallD - A firewall daemon with D-Bus interface providing a dynamic firewall
 ====================
 
-firewalld provides a dynamically managed firewall with support for network or 
-firewall zones to define the trust level of network connections or interfaces. 
-It has support for IPv4, IPv6 firewall settings and for ethernet bridges and a 
-separation of runtime and permanent configuration options. It also provides an 
-interface for services or applications to add ip*tables and ebtables rules 
-directly. 
+firewalld provides a dynamically managed firewall with support for network or
+firewall zones to define the trust level of network connections or interfaces.
+It has support for IPv4, IPv6 firewall settings and for ethernet bridges and a
+separation of runtime and permanent configuration options. It also provides an
+interface for services or applications to add ip*tables and ebtables rules
+directly.
 
 
 Development
@@ -43,6 +43,7 @@ These are the runtime dependencies:
 
 ```
   linux >= 5.3
+  python >= 3.8
   python3-dbus
   python3-gobject
   python3-nftables >= 0.9.4
@@ -77,6 +78,7 @@ source:
   glib2: /usr/bin/glib-compile-schemas
   glib2-devel: /usr/share/aclocal/gsettings.m4
   systemd-units
+  pytest
 ```
 
 To be able to create man pages and documentation from docbook files:
@@ -193,7 +195,7 @@ podman pull quay.io/firewalld/firewalld:<ver>
 ```
 
 where `<ver>` is optional, the latest version will be used if omitted.
-                  
+
 To start the daemon/container:
 
 ```sh
@@ -284,6 +286,7 @@ Directory Structure
 | config/           | Configuration files                                   |
 | config/icmptypes/ | Predefined ICMP types                                 |
 | config/services/  | Predefined services                                   |
+| config/xmlschema/ | XML Schema checks for config files                    |
 | config/zones/     | Predefined zones                                      |
 | config/ipsets/    | Predefined ipsets                                     |
 | doc/              | Documentation                                         |

@@ -1,23 +1,9 @@
-# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Copyright (C) 2018 Red Hat, Inc.
 #
 # Authors:
 # Eric Garver <egarver@redhat.com>
-#
-# This program is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#
 
 import os
 
@@ -32,8 +18,29 @@ from firewall.core.io.icmptype import icmptype_reader
 from firewall.core.io.helper import helper_reader
 from firewall.core.io.policy import policy_reader
 from firewall.core.io.direct import Direct
-from firewall.core.io.lockdown_whitelist import LockdownWhitelist
 from firewall.core.io.firewalld_conf import firewalld_conf
+
+
+def get_config_files_in_dir(directory, conf_type):
+    """
+    Returns: list of tuples (directory, file, check_name_len)
+    """
+    if not os.path.isdir(directory):
+        return []
+    dir_file_list = []
+    for file in sorted(os.listdir(directory)):
+        if file.endswith(".xml"):
+            dir_file_list.append((directory, file, True))
+        # combined zones: <zone name>/foo.xml
+        #                 ...
+        #                 <zone name>/bar.xml
+        elif conf_type == "zone" and os.path.isdir(os.path.join(directory, file)):
+            for _dir, _file, _ in get_config_files_in_dir(
+                os.path.join(directory, file), conf_type
+            ):
+                dir_file_list.append((_dir, _file, False))
+    return dir_file_list
+
 
 def check_on_disk_config(fw):
     fw_config = FirewallConfig(fw)
@@ -84,12 +91,17 @@ def check_on_disk_config(fw):
     }
     for reader in readers.keys():
         for _dir in readers[reader]["dirs"]:
-            if not os.path.isdir(_dir):
-                continue
-            for file in sorted(os.listdir(_dir)):
-                if file.endswith(".xml"):
-                    obj = readers[reader]["reader"](file, _dir)
-                    readers[reader]["add"](obj)
+            for directory, file, check_name_len in get_config_files_in_dir(
+                _dir, reader
+            ):
+                if check_name_len:
+                    obj = readers[reader]["reader"](file, directory)
+                else:
+                    obj = readers[reader]["reader"](
+                        file, directory, check_name_len=False
+                    )
+                readers[reader]["add"](obj)
+
     fw_config.full_check_config()
 
     if os.path.isfile(config.FIREWALLD_DIRECT):
@@ -98,15 +110,8 @@ def check_on_disk_config(fw):
             obj.read()
             obj.check_config(obj.export_config())
         except FirewallError as error:
-            raise FirewallError(error.code, "'%s': %s" % (config.FIREWALLD_DIRECT, error.msg))
+            raise FirewallError(
+                error.code, "'%s': %s" % (config.FIREWALLD_DIRECT, error.msg)
+            )
         except Exception as msg:
             raise Exception("'%s': %s" % (config.FIREWALLD_DIRECT, msg))
-    if os.path.isfile(config.LOCKDOWN_WHITELIST):
-        try:
-            obj = LockdownWhitelist(config.LOCKDOWN_WHITELIST)
-            obj.read()
-            obj.check_config(obj.export_config())
-        except FirewallError as error:
-            raise FirewallError(error.code, "'%s': %s" % (config.LOCKDOWN_WHITELIST, error.msg))
-        except Exception as msg:
-            raise Exception("'%s': %s" % (config.LOCKDOWN_WHITELIST, msg))

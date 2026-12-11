@@ -1,0 +1,2051 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the PACKAGE package.
+# Remus-Gabriel Chelu <remusgabriel.chelu@disroot.org>, 2023, 2025, 2026.
+msgid ""
+msgstr ""
+"Project-Id-Version: PACKAGE VERSION\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-07-08 15:43-0400\n"
+"PO-Revision-Date: 2026-02-21 08:58+0000\n"
+"Last-Translator: Remus-Gabriel Chelu <remusgabriel.chelu@disroot.org>\n"
+"Language-Team: Romanian <https://translate.fedoraproject.org/projects/"
+"firewalld/master/ro/>\n"
+"Language: ro\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=n==1 ? 0 : (n==0 || (n%100 > 0 && n%100 < "
+"20)) ? 1 : 2;\n"
+"X-Generator: Weblate 5.16\n"
+
+#: ../config/firewall-applet.desktop.in.h:1 ../src/firewall-applet.in:450
+msgid "Firewall Applet"
+msgstr "Mini-aplicație Paravan de protecție"
+
+#: ../config/firewall-config.desktop.in.h:1
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:1
+msgid "Firewall"
+msgstr "Paravan de protecție"
+
+#: ../config/firewall-config.desktop.in.h:2
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:2
+#: ../src/firewall-config.glade.h:51
+msgid "Firewall Configuration"
+msgstr "Configurarea Paravanului de protecție"
+
+#. Translators: These are searchable keywords for the firewall configuration tool
+#: ../config/firewall-config.desktop.in.h:4
+msgid "firewall;network;security;iptables;netfilter;"
+msgstr "paravan de protecție;rețea;securitate;iptables;netfilter;"
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:3
+msgid ""
+"Firewall Configuration provides a graphical tool for administering firewall."
+msgstr ""
+"Configurarea paravanului de protecție oferă un instrument grafic pentru "
+"administrarea acestuia."
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:4
+msgid "Allows to inspect and set:"
+msgstr "Permite inspectarea și ajustarea:"
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:5
+msgid "Runtime and permanent firewall configuration"
+msgstr "Configurarea permanentă și în timp real a paravanului de protecție"
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:6
+msgid "Predefined zones (levels of trust for network connections)"
+msgstr "Zone predefinite (niveluri de încredere pentru conexiunile de rețea)"
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:7
+msgid "Predefined services (port/protocol, netfilter helper module)"
+msgstr "Servicii predefinite (port/protocol, modul ajutător netfilter)"
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:8
+msgid "Port forwarding, masquerading, ICMP blocking"
+msgstr "Redirecționarea porturilor, mascarea, blocarea ICMP"
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:9
+msgid "Complex firewall rules a.k.a. Rich Language"
+msgstr "Reguli de paravan de protecție complexe a.k.a.„limbaj complex”"
+
+#: ../config/org.firewalld.firewall-config.metainfo.xml.in.h:10
+msgid "Iptables rules a.k.a. Direct Interface"
+msgstr "Reguli Iptables a.k.a. Interfață directă"
+
+#: ../src/firewall-applet.in:91 ../src/firewall-config.in:7703
+#, c-format
+msgid "Select zone for interface '%s'"
+msgstr "Selectați zona pentru interfața „%s”"
+
+#: ../src/firewall-applet.in:132 ../src/firewall-applet.in:139
+#: ../src/firewall-applet.in:145 ../src/firewall-config.in:2453
+#: ../src/firewall-config.in:7749 ../src/firewall-config.in:7757
+#: ../src/firewall-config.in:7791 ../src/firewall-config.glade.h:4
+msgid "Default Zone"
+msgstr "Zona implicită"
+
+#: ../src/firewall-applet.in:168 ../src/firewall-config.in:7784
+#, c-format
+msgid "Select zone for connection '%s'"
+msgstr "Selectați zona pentru conexiunea „%s”"
+
+#: ../src/firewall-applet.in:178 ../src/firewall-config.in:4050
+msgid "Failed to set zone {zone} for connection {connection_name}"
+msgstr "Nu s-a putut stabili zona {zone} pentru conexiunea {connection_name}"
+
+#: ../src/firewall-applet.in:199
+#, c-format
+msgid "Select zone for source '%s'"
+msgstr "Selectați zona pentru sursa „%s”"
+
+#: ../src/firewall-applet.in:218
+msgid "Configure Shields Up/Down Zones"
+msgstr "Configurați zonele pentru ridicare/coborâre a scuturilor"
+
+#: ../src/firewall-applet.in:233
+msgid "Here you can select the zones used for Shields Up and Shields Down."
+msgstr ""
+"Aici puteți selecta zonele utilizate pentru Scuturi ridicate și Scuturi "
+"coborâte."
+
+#: ../src/firewall-applet.in:244
+msgid ""
+"This feature is useful for people using the default zones mostly. For users, "
+"that are changing zones of connections, it might be of limited use."
+msgstr ""
+"Această caracteristică este utilă pentru persoanele care utilizează în "
+"principal zonele implicite. Pentru utilizatorii care schimbă zonele de "
+"conexiuni, ar putea fi de o utilitate limitată."
+
+#: ../src/firewall-applet.in:256
+msgid "Shields Up Zone:"
+msgstr "Zona Scuturilor ridicate:"
+
+#: ../src/firewall-applet.in:265 ../src/firewall-applet.in:278
+msgid "Reset To Default"
+msgstr "Restabilirea valorilor implicite"
+
+#: ../src/firewall-applet.in:269
+msgid "Shields Down Zone:"
+msgstr "Zona Scuturilor coborâte:"
+
+#: ../src/firewall-applet.in:368
+#, c-format
+msgid "About %s"
+msgstr "Despre %s"
+
+#: ../src/firewall-applet.in:421
+msgid "Authors"
+msgstr "Autori"
+
+#: ../src/firewall-applet.in:431
+msgid "License"
+msgstr "Licența"
+
+#: ../src/firewall-applet.in:515
+msgid "Shields Up"
+msgstr "Scuturi ridicate"
+
+#: ../src/firewall-applet.in:520
+msgid "Enable Notifications"
+msgstr "Activare notificări"
+
+#: ../src/firewall-applet.in:525
+msgid "Edit Firewall Settings..."
+msgstr "Editați parametrii Paravanului de protecție..."
+
+#: ../src/firewall-applet.in:529 ../src/firewall-config.glade.h:57
+msgid "Change Zones of Connections..."
+msgstr "Modificarea zonelor de conexiuni..."
+
+#: ../src/firewall-applet.in:534
+msgid "Configure Shields UP/Down Zones..."
+msgstr "Configurați zonele protejate/neprotejate de Scuturi..."
+
+#: ../src/firewall-applet.in:538
+msgid "Block all network traffic"
+msgstr "Blocarea întregului trafic de rețea"
+
+#: ../src/firewall-applet.in:543
+msgid "About"
+msgstr "Despre"
+
+#: ../src/firewall-applet.in:551 ../src/firewall-config.in:571
+#: ../src/firewall-config.in:2385 ../src/firewall-config.in:2725
+#: ../src/firewall-config.in:2751
+msgid "Connections"
+msgstr "Conexiuni"
+
+#: ../src/firewall-applet.in:556 ../src/firewall-config.in:574
+#: ../src/firewall-config.in:2508 ../src/firewall-config.in:2728
+#: ../src/firewall-config.in:2755 ../src/firewall-config.glade.h:123
+msgid "Interfaces"
+msgstr "Interfețe"
+
+#: ../src/firewall-applet.in:561 ../src/firewall-config.in:577
+#: ../src/firewall-config.in:2548 ../src/firewall-config.in:2731
+#: ../src/firewall-config.in:2757 ../src/firewall-config.glade.h:128
+msgid "Sources"
+msgstr "Surse"
+
+#: ../src/firewall-applet.in:632 ../src/firewall-config.in:2288
+msgid "Authorization failed."
+msgstr "Autorizarea a eșuat."
+
+#: ../src/firewall-applet.in:634 ../src/firewall-config.in:2290
+msgid "Invalid name"
+msgstr "Nume nevalid"
+
+#: ../src/firewall-applet.in:637 ../src/firewall-config.in:2293
+msgid "Name already exists"
+msgstr "Numele există deja"
+
+#: ../src/firewall-applet.in:726
+msgid "{entry} (Zone: {zone})"
+msgstr "{entry} (Zona: {zone})"
+
+#: ../src/firewall-applet.in:733
+msgid "{entry} (Default Zone: {default_zone})"
+msgstr "{entry} (Zona implicită: {default_zone})"
+
+#: ../src/firewall-applet.in:819 ../src/firewall-config.in:1552
+msgid "Failed to get connections from NetworkManager"
+msgstr "Nu s-a reușit să se obțină conexiuni de la NetworkManager"
+
+#: ../src/firewall-applet.in:831 ../src/firewall-config.in:1377
+msgid "No NetworkManager imports available"
+msgstr "Nu sunt disponibile importuri NetworkManager"
+
+#: ../src/firewall-applet.in:907
+msgid "No connection to firewall daemon"
+msgstr "Fără conexiune cu demonul de paravan de protecție"
+
+#: ../src/firewall-applet.in:913 ../src/firewall-applet.in:1070
+msgid "All network traffic is blocked."
+msgstr "Tot traficul din rețea este blocat."
+
+#: ../src/firewall-applet.in:916
+#, c-format
+msgid "Default Zone: '%s'"
+msgstr "Zona implicită: „%s”"
+
+#: ../src/firewall-applet.in:923
+msgid ""
+"Default Zone '{default_zone}' active for connection '{connection}' on "
+"interface '{interface}'"
+msgstr ""
+"Zona implicită „{default_zone}” este activă pentru conexiunea „{connection}” "
+"pe interfața „{interface}”"
+
+#: ../src/firewall-applet.in:928
+msgid ""
+"Zone '{zone}' active for connection '{connection}' on interface '{interface}'"
+msgstr ""
+"Zona „{zone}” este activă pentru conexiunea „{connection}” pe interfața "
+"„{interface}”"
+
+#: ../src/firewall-applet.in:946
+msgid "Zone '{zone}' active for interface '{interface}'"
+msgstr "Zona „{zone}” este activă pentru interfața „{interface}”"
+
+#: ../src/firewall-applet.in:958
+msgid "Zone '{zone}' active for source {source}"
+msgstr "Zona „{zone}” este activă pentru sursa {source}"
+
+#: ../src/firewall-applet.in:962
+msgid "No Active Zones."
+msgstr "Nu există zone active."
+
+#: ../src/firewall-applet.in:1028
+msgid "Connection to FirewallD established."
+msgstr "Conexiunea cu demonul «Paravanului de protecție» a fost stabilită."
+
+#: ../src/firewall-applet.in:1040
+msgid "Connection to FirewallD lost."
+msgstr "Conexiunea cu demonul «Paravanului de protecție» a fost pierdută."
+
+#: ../src/firewall-applet.in:1045
+msgid "FirewallD has been reloaded."
+msgstr "Demonul «Paravanului de protecție» a fost reîncărcat."
+
+#: ../src/firewall-applet.in:1052
+#, c-format
+msgid "Default zone changed to '%s'."
+msgstr "Zona implicită a fost schimbată cu „%s”."
+
+#: ../src/firewall-applet.in:1071
+msgid "Network traffic is not blocked anymore."
+msgstr "Traficul din rețea nu mai este blocat."
+
+#: ../src/firewall-applet.in:1098 ../src/firewall-applet.in:1164
+msgid "activated"
+msgstr "activat"
+
+#: ../src/firewall-applet.in:1098 ../src/firewall-applet.in:1164
+msgid "deactivated"
+msgstr "dezactivat"
+
+#: ../src/firewall-applet.in:1104
+msgid ""
+"Default zone '{default_zone}' {activated_deactivated} for connection "
+"'{connection}' on interface '{interface}'"
+msgstr ""
+"Zona implicită „{default_zone}” este {activated_deactivated} pentru "
+"conexiunea „{connection}” pe interfața „{interface}”"
+
+#: ../src/firewall-applet.in:1111
+msgid ""
+"Zone '{zone}' {activated_deactivated} for connection '{connection}' on "
+"interface '{interface}'"
+msgstr ""
+"Zona „{zone}” este {activated_deactivated} pentru conexiunea „{connection}” "
+"pe interfața „{interface}”"
+
+#: ../src/firewall-applet.in:1118
+msgid "Zone '{zone}' {activated_deactivated} for interface '{interface}'"
+msgstr ""
+"Zona „{zone}” este {activated_deactivated} pentru interfața „{interface}”"
+
+#: ../src/firewall-applet.in:1149
+#, c-format
+msgid "Zone '%s' activated for interface '%s'"
+msgstr "Zona „%s” a fost activată pentru interfața „%s”"
+
+#: ../src/firewall-applet.in:1165
+msgid "Zone '{zone}' {activated_deactivated} for source '{source}'"
+msgstr "Zona „{zone}” este {activated_deactivated} pentru sursa „{source}”"
+
+#: ../src/firewall-applet.in:1194
+#, c-format
+msgid "Zone '%s' activated for source '%s'"
+msgstr "Zona „%s” a fost activată pentru sursa „%s”"
+
+#: ../src/firewall-config.in:94
+msgid "Connection to firewalld established."
+msgstr "Conexiune cu demonul de paravan de protecție stabilită."
+
+#: ../src/firewall-config.in:95
+msgid "Trying to connect to firewalld, waiting..."
+msgstr "Se încearcă să se conecteze la firewalld, în așteptare..."
+
+#: ../src/firewall-config.in:97
+msgid ""
+"Failed to connect to firewalld. Please make sure that the service has been "
+"started correctly and try again."
+msgstr ""
+"Conectarea la firewalld a eșuat. Asigurați-vă că serviciul a fost pornit "
+"corect și încercați din nou."
+
+#: ../src/firewall-config.in:100
+msgid "Changes applied."
+msgstr "Modificări aplicate."
+
+#: ../src/firewall-config.in:101
+#, c-format
+msgid "Used by network connection '%s'"
+msgstr "Utilizat de conexiunea la rețea „%s”"
+
+#: ../src/firewall-config.in:103
+#, c-format
+msgid "Default zone used by network connection '%s'"
+msgstr "Zona implicită utilizată de conexiunea de rețea „%s”"
+
+#: ../src/firewall-config.in:105
+msgid "enabled"
+msgstr "activat"
+
+#: ../src/firewall-config.in:106
+msgid "disabled"
+msgstr "dezactivat"
+
+#: ../src/firewall-config.in:131
+msgid "Failed to load icons."
+msgstr "Nu s-a reușit încărcarea pictogramelor."
+
+#: ../src/firewall-config.in:207 ../src/firewall-config.in:248
+msgid "Table"
+msgstr "Tabel"
+
+#: ../src/firewall-config.in:210 ../src/firewall-config.in:251
+msgid "Chain"
+msgstr "Lanț"
+
+#: ../src/firewall-config.in:254 ../src/firewall-config.in:793
+msgid "Priority"
+msgstr "Prioritate"
+
+#: ../src/firewall-config.in:257 ../src/firewall-config.in:298
+msgid "Args"
+msgstr "Argumente"
+
+#: ../src/firewall-config.in:345 ../src/firewall-config.in:2335
+msgid "Runtime"
+msgstr "În timp de execuție"
+
+#: ../src/firewall-config.in:346
+msgid "Permanent"
+msgstr "Permanent"
+
+#: ../src/firewall-config.in:429 ../src/firewall-config.glade.h:131
+msgid "Service"
+msgstr "Servici"
+
+#: ../src/firewall-config.in:437 ../src/firewall-config.in:484
+#: ../src/firewall-config.in:510 ../src/firewall-config.in:765
+#: ../src/firewall-config.in:1005 ../src/firewall-config.in:1044
+msgid "Port"
+msgstr "Port"
+
+#: ../src/firewall-config.in:440 ../src/firewall-config.in:458
+#: ../src/firewall-config.in:487 ../src/firewall-config.in:513
+#: ../src/firewall-config.in:768 ../src/firewall-config.in:1008
+#: ../src/firewall-config.in:1024 ../src/firewall-config.in:1047
+#: ../src/firewall-config.glade.h:221
+msgid "Protocol"
+msgstr "Protocol"
+
+#: ../src/firewall-config.in:516
+msgid "To Port"
+msgstr "La portul"
+
+#: ../src/firewall-config.in:519
+msgid "To Address"
+msgstr "La adresa"
+
+#: ../src/firewall-config.in:568
+msgid "Bindings"
+msgstr "Asocieri"
+
+#: ../src/firewall-config.in:605 ../src/firewall-config.glade.h:204
+msgid "Entry"
+msgstr "Intrare"
+
+#: ../src/firewall-config.in:736
+msgid "Icmp Type"
+msgstr "Tip ICMP"
+
+#: ../src/firewall-config.in:790
+msgid "Family"
+msgstr "Familia"
+
+#: ../src/firewall-config.in:796
+msgid "Action"
+msgstr "Acțiune"
+
+#: ../src/firewall-config.in:799
+msgid "Element"
+msgstr "Element"
+
+#: ../src/firewall-config.in:802
+msgid "Src"
+msgstr "Sursa"
+
+#: ../src/firewall-config.in:805
+msgid "Dest"
+msgstr "Dest."
+
+#: ../src/firewall-config.in:808
+msgid "log"
+msgstr "jurnal"
+
+#: ../src/firewall-config.in:811
+msgid "Audit"
+msgstr "Audit"
+
+#: ../src/firewall-config.in:939 ../src/firewall-config.glade.h:192
+msgid "Interface"
+msgstr "Interfață"
+
+#: ../src/firewall-config.in:942
+msgid "Comment"
+msgstr "Comentariu"
+
+#: ../src/firewall-config.in:964 ../src/firewall-config.glade.h:23
+msgid "Source"
+msgstr "Sursa"
+
+#: ../src/firewall-config.in:1597 ../src/firewall-config.in:2872
+#: ../src/firewall-config.in:2925
+msgid "Warning"
+msgstr "Avertisment"
+
+#: ../src/firewall-config.in:1608 ../src/firewall-config.in:1620
+msgid "Error"
+msgstr "Eroare"
+
+#: ../src/firewall-config.in:2041 ../src/firewall-config.in:3284
+#: ../src/firewall-config.in:3791 ../src/firewall-config.glade.h:233
+msgid "accept"
+msgstr "acceptă"
+
+#: ../src/firewall-config.in:2043 ../src/firewall-config.in:3286
+#: ../src/firewall-config.in:3793 ../src/firewall-config.in:3966
+#: ../src/firewall-config.glade.h:234
+msgid "reject"
+msgstr "respinge"
+
+#: ../src/firewall-config.in:2047 ../src/firewall-config.in:3303
+#: ../src/firewall-config.in:3800 ../src/firewall-config.glade.h:235
+msgid "drop"
+msgstr "lasă"
+
+#: ../src/firewall-config.in:2049 ../src/firewall-config.in:3305
+#: ../src/firewall-config.in:3802 ../src/firewall-config.in:3969
+#: ../src/firewall-config.glade.h:236
+msgid "mark"
+msgstr "marcaj"
+
+#: ../src/firewall-config.in:2052 ../src/firewall-config.in:2100
+#: ../src/firewall-config.in:2105
+msgid "limit"
+msgstr "limită"
+
+#: ../src/firewall-config.in:2068 ../src/firewall-config.in:3239
+#: ../src/firewall-config.in:3425 ../src/firewall-config.in:3730
+#: ../src/firewall-config.glade.h:255
+msgid "service"
+msgstr "servici"
+
+#: ../src/firewall-config.in:2070 ../src/firewall-config.in:3243
+#: ../src/firewall-config.in:3427 ../src/firewall-config.in:3734
+#: ../src/firewall-config.glade.h:256
+msgid "port"
+msgstr "port"
+
+#: ../src/firewall-config.in:2072 ../src/firewall-config.in:3248
+#: ../src/firewall-config.in:3436 ../src/firewall-config.in:3743
+#: ../src/firewall-config.glade.h:257
+msgid "protocol"
+msgstr "protocol"
+
+#: ../src/firewall-config.in:2074 ../src/firewall-config.in:3252
+#: ../src/firewall-config.in:3764 ../src/firewall-config.in:3986
+#: ../src/firewall-config.glade.h:262
+msgid "masquerade"
+msgstr "mascare"
+
+#: ../src/firewall-config.in:2076 ../src/firewall-config.in:3256
+#: ../src/firewall-config.in:3438 ../src/firewall-config.in:3747
+#: ../src/firewall-config.in:3999 ../src/firewall-config.glade.h:258
+msgid "icmp-block"
+msgstr "bloc-icmp"
+
+#: ../src/firewall-config.in:2078 ../src/firewall-config.in:3260
+#: ../src/firewall-config.in:3440 ../src/firewall-config.in:3751
+#: ../src/firewall-config.glade.h:259
+msgid "icmp-type"
+msgstr "tip-icmp"
+
+#: ../src/firewall-config.in:2080 ../src/firewall-config.in:3264
+#: ../src/firewall-config.in:3442 ../src/firewall-config.in:3755
+#: ../src/firewall-config.in:3994 ../src/firewall-config.glade.h:260
+msgid "forward-port"
+msgstr "port-redirecționare"
+
+#: ../src/firewall-config.in:2087 ../src/firewall-config.in:3274
+#: ../src/firewall-config.in:3444 ../src/firewall-config.in:3766
+#: ../src/firewall-config.glade.h:261
+msgid "source-port"
+msgstr "port-sursă"
+
+#: ../src/firewall-config.in:2098
+msgid "level"
+msgstr "nivel"
+
+#: ../src/firewall-config.in:2102 ../src/firewall-config.in:2107
+msgid "yes"
+msgstr "da"
+
+#: ../src/firewall-config.in:2460 ../src/firewall-config.in:2524
+#: ../src/firewall-config.in:2563 ../src/firewall-config.glade.h:82
+msgid "Zone"
+msgstr "Zona"
+
+#: ../src/firewall-config.in:2485
+#, c-format
+msgid "Default Zone: %s"
+msgstr "Zona implicită: %s"
+
+#: ../src/firewall-config.in:2499 ../src/firewall-config.in:2540
+#: ../src/firewall-config.in:2577
+#, c-format
+msgid "Zone: %s"
+msgstr "Zona: %s"
+
+#: ../src/firewall-config.in:2865
+#, c-format
+msgid "Zone '%s': Service '%s' is not available."
+msgstr "Zona „%s”: Serviciul „%s” nu este disponibil."
+
+#: ../src/firewall-config.in:2873 ../src/firewall-config.in:2926
+#: ../src/firewall-config.glade.h:156
+msgid "Remove"
+msgstr "Elimină"
+
+#: ../src/firewall-config.in:2873 ../src/firewall-config.in:2926
+msgid "Ignore"
+msgstr "Ignoră"
+
+#: ../src/firewall-config.in:2918
+#, c-format
+msgid "Zone '%s': ICMP type '%s' is not available."
+msgstr "Zona „%s”: tipul ICMP „%s” nu este disponibil."
+
+#: ../src/firewall-config.in:3078
+msgid "Built-in zone, rename not supported."
+msgstr "Zonă încorporată, redenumirea nu este acceptată."
+
+#: ../src/firewall-config.in:3201 ../src/firewall-config.in:3704
+#: ../src/firewall-config.glade.h:241
+msgid "second"
+msgstr "secundă"
+
+#: ../src/firewall-config.in:3201 ../src/firewall-config.in:3704
+#: ../src/firewall-config.glade.h:242
+msgid "minute"
+msgstr "minut"
+
+#: ../src/firewall-config.in:3201 ../src/firewall-config.in:3704
+#: ../src/firewall-config.glade.h:243
+msgid "hour"
+msgstr "oră"
+
+#: ../src/firewall-config.in:3201 ../src/firewall-config.in:3704
+#: ../src/firewall-config.glade.h:244
+msgid "day"
+msgstr "zi"
+
+#: ../src/firewall-config.in:3203 ../src/firewall-config.in:3706
+#: ../src/firewall-config.glade.h:247
+msgid "emergency"
+msgstr "urgență"
+
+#: ../src/firewall-config.in:3204 ../src/firewall-config.in:3707
+#: ../src/firewall-config.glade.h:248
+msgid "alert"
+msgstr "alertă"
+
+#: ../src/firewall-config.in:3205 ../src/firewall-config.in:3708
+#: ../src/firewall-config.glade.h:249
+msgid "critical"
+msgstr "critică"
+
+#: ../src/firewall-config.in:3206 ../src/firewall-config.in:3709
+#: ../src/firewall-config.glade.h:250
+msgid "error"
+msgstr "eroare"
+
+#: ../src/firewall-config.in:3207 ../src/firewall-config.in:3710
+#: ../src/firewall-config.glade.h:251
+msgid "warning"
+msgstr "avertisment"
+
+#: ../src/firewall-config.in:3208 ../src/firewall-config.in:3711
+#: ../src/firewall-config.glade.h:252
+msgid "notice"
+msgstr "notificare"
+
+#: ../src/firewall-config.in:3209 ../src/firewall-config.in:3712
+#: ../src/firewall-config.glade.h:253
+msgid "info"
+msgstr "informație"
+
+#: ../src/firewall-config.in:3210 ../src/firewall-config.in:3713
+#: ../src/firewall-config.glade.h:254
+msgid "debug"
+msgstr "depanare"
+
+#: ../src/firewall-config.in:3417 ../src/firewall-config.in:3640
+#: ../src/firewall-config.in:3664 ../src/firewall-config.in:3720
+#: ../src/firewall-config.in:3872 ../src/firewall-config.in:3925
+msgid "ipv4"
+msgstr "ipv4"
+
+#: ../src/firewall-config.in:3419 ../src/firewall-config.in:3642
+#: ../src/firewall-config.in:3666 ../src/firewall-config.in:3720
+#: ../src/firewall-config.in:3874 ../src/firewall-config.in:3927
+msgid "ipv6"
+msgstr "ipv6"
+
+#: ../src/firewall-config.in:4008
+msgid "invalid element"
+msgstr "Element nevalid"
+
+#: ../src/firewall-config.in:5174
+msgid ""
+"Forwarding to another system is only useful if the interface is "
+"masqueraded.\n"
+"Do you want to masquerade this zone ?"
+msgstr ""
+"Redirecționarea către un alt sistem este utilă numai dacă interfața este "
+"mascată.\n"
+"Doriți să mascați această zonă?"
+
+#: ../src/firewall-config.in:5532
+msgid "Built-in service, rename not supported."
+msgstr "Serviciu încorporat, redenumirea nu este acceptată."
+
+#: ../src/firewall-config.in:5743
+msgid "Please enter an ipv4 address with the form address[/mask]."
+msgstr "Vă rugăm să introduceți o adresă ipv4 cu formatul adresa[/masca]."
+
+#: ../src/firewall-config.in:5744
+msgid "The mask can be a network mask or a number."
+msgstr "Masca poate fi o mască de rețea sau un număr."
+
+#: ../src/firewall-config.in:5746
+msgid "Please enter an ipv6 address with the form address[/mask]."
+msgstr "Vă rugăm să introduceți o adresă ipv6 cu formatul adresa[/masca]."
+
+#: ../src/firewall-config.in:5747
+msgid "The mask is a number."
+msgstr "Masca este un număr."
+
+#: ../src/firewall-config.in:5750
+msgid "Please enter an ipv4 or ipv6 address with the form address[/mask]."
+msgstr ""
+"Vă rugăm să introduceți o adresă ipv4 sau ipv6 cu formatul adresa[/masca]."
+
+#: ../src/firewall-config.in:5753
+msgid ""
+"The mask can be a network mask or a number for ipv4.\n"
+"The mask is a number for ipv6."
+msgstr ""
+"Masca poate fi o mască de rețea sau un număr pentru ipv4.\n"
+"Masca este un număr pentru ipv6."
+
+#: ../src/firewall-config.in:5935
+msgid "Built-in ipset, rename not supported."
+msgstr "«ipset» integrat, redenumirea nu este acceptată."
+
+#: ../src/firewall-config.in:6035 ../src/firewall-config.in:6124
+msgid "Please select a file"
+msgstr "Selectați un fișier"
+
+#: ../src/firewall-config.in:6049 ../src/firewall-config.in:6138
+msgid "Text Files"
+msgstr "Fișiere text"
+
+#: ../src/firewall-config.in:6054 ../src/firewall-config.in:6143
+msgid "All Files"
+msgstr "Toate fișierele"
+
+#: ../src/firewall-config.in:6569 ../src/firewall-config.in:6598
+#: ../src/firewall-config.glade.h:36
+msgid "All"
+msgstr "Toate"
+
+#: ../src/firewall-config.in:6569 ../src/firewall-config.in:6598
+#: ../src/firewall-config.glade.h:37
+msgid "IPv4"
+msgstr "IPv4"
+
+#: ../src/firewall-config.in:6569 ../src/firewall-config.in:6598
+#: ../src/firewall-config.glade.h:38
+msgid "IPv6"
+msgstr "IPv6"
+
+#: ../src/firewall-config.in:6575
+msgid "Built-in helper, rename not supported."
+msgstr "Asistent încorporat, redenumirea nu este acceptată."
+
+#: ../src/firewall-config.in:7060
+msgid "Built-in icmp, rename not supported."
+msgstr "ICMP integrat, redenumirea nu este acceptată."
+
+#: ../src/firewall-config.in:7670
+#, c-format
+msgid "Failed to read file '%s': %s"
+msgstr "Citirea fișierului „%s” a eșuat: %s"
+
+#: ../src/firewall-config.in:7807
+#, c-format
+msgid "Select zone for source %s"
+msgstr "Selectați zona pentru sursa %s"
+
+#. implies all other actions
+#: ../src/firewall-config.glade.h:1
+msgid "Address"
+msgstr "Adresă"
+
+#: ../src/firewall-config.glade.h:2
+msgid "Automatic Helpers"
+msgstr "Asistenți automați"
+
+#: ../src/firewall-config.glade.h:3
+msgid "Please select the automatic helpers value:"
+msgstr "Selectați valoarea asistenților automați:"
+
+#: ../src/firewall-config.glade.h:5
+msgid "Please select default zone from the list below."
+msgstr "Selectați zona implicită din lista de mai jos."
+
+#: ../src/firewall-config.glade.h:6
+msgid "Direct Chain"
+msgstr "Lanț direct"
+
+#: ../src/firewall-config.glade.h:7
+msgid "Please select ipv and table and enter the chain name."
+msgstr "Selectați protocolul ipv și tabelul și introduceți numele lanțului."
+
+#: ../src/firewall-config.glade.h:8
+msgid "ipv:"
+msgstr "ipv:"
+
+#: ../src/firewall-config.glade.h:9
+msgid "eb"
+msgstr "eb"
+
+#: ../src/firewall-config.glade.h:10
+msgid "Chain:"
+msgstr "Lanț:"
+
+#: ../src/firewall-config.glade.h:11
+msgid "nat"
+msgstr "nat"
+
+#: ../src/firewall-config.glade.h:12
+msgid "raw"
+msgstr "raw"
+
+#: ../src/firewall-config.glade.h:13
+msgid "security"
+msgstr "securitate"
+
+#: ../src/firewall-config.glade.h:14
+msgid "Table:"
+msgstr "Tabel:"
+
+#: ../src/firewall-config.glade.h:15
+msgid "Direct Passthrough Rule"
+msgstr "Regulă transmisă direct"
+
+#: ../src/firewall-config.glade.h:16
+msgid "Please select ipv and enter the args."
+msgstr "Selectați protocolul ipv și tabelul și introduceți argumentele."
+
+#: ../src/firewall-config.glade.h:17
+msgid "Args:"
+msgstr "Argumente:"
+
+#: ../src/firewall-config.glade.h:18
+msgid "Port Forwarding"
+msgstr "Redirecționarea portului"
+
+#: ../src/firewall-config.glade.h:19
+msgid ""
+"Please select the source and destination options according to your needs."
+msgstr ""
+"Selectați opțiunile de sursă și de destinație în funcție de nevoile "
+"dumneavoastră."
+
+#: ../src/firewall-config.glade.h:20
+msgid "Port / Port Range:"
+msgstr "Port / Interval de porturi:"
+
+#: ../src/firewall-config.glade.h:21
+msgid "IP address:"
+msgstr "Adresa IP:"
+
+#: ../src/firewall-config.glade.h:22
+msgid "Protocol:"
+msgstr "Protocol:"
+
+#: ../src/firewall-config.glade.h:24
+msgid "Destination"
+msgstr "Destinația"
+
+#: ../src/firewall-config.glade.h:25
+msgid ""
+"If you enable local forwarding, you have to specify a port. This port has to "
+"be different to the source port."
+msgstr ""
+"Dacă activați redirecționarea locală, trebuie să specificați un port. Acest "
+"port trebuie să fie diferit de portul sursă."
+
+#: ../src/firewall-config.glade.h:26
+msgid "Local forwarding"
+msgstr "Redirecționare locală"
+
+#: ../src/firewall-config.glade.h:27
+msgid "Forward to another port"
+msgstr "Redirecționare către un alt port"
+
+#: ../src/firewall-config.glade.h:28
+msgid "Base Helper Settings"
+msgstr "Parametrii de bază ai asistenților"
+
+#: ../src/firewall-config.glade.h:29
+msgid "Please configure base helper settings:"
+msgstr "Configurați parametrii de bază ai asistenților:"
+
+#: ../src/firewall-config.glade.h:30
+msgid "Bold entries are mandatory, all others are optional."
+msgstr ""
+"Rubricile cu caractere aldine sunt obligatorii, toate celelalte sunt "
+"opționale."
+
+#: ../src/firewall-config.glade.h:31
+msgid "Name:"
+msgstr "Nume:"
+
+#: ../src/firewall-config.glade.h:32
+msgid "Version:"
+msgstr "Versiune:"
+
+#: ../src/firewall-config.glade.h:33
+msgid "Short:"
+msgstr "Scurt:"
+
+#: ../src/firewall-config.glade.h:34
+msgid "Description:"
+msgstr "Descriere:"
+
+#: ../src/firewall-config.glade.h:35
+msgid "Family:"
+msgstr "Familia:"
+
+#: ../src/firewall-config.glade.h:39
+msgid "Module:"
+msgstr "Modul:"
+
+#: ../src/firewall-config.glade.h:40
+msgid "Helper"
+msgstr "Asistent"
+
+#: ../src/firewall-config.glade.h:41
+msgid "Please select a helper:"
+msgstr "Selectați un asistent:"
+
+#: ../src/firewall-config.glade.h:42
+msgid "Base ICMP Type Settings"
+msgstr "Parametrii de bază ai tipului ICMP"
+
+#: ../src/firewall-config.glade.h:43
+msgid "Please configure base ICMP type settings:"
+msgstr "Configurați parametrii de bază ai tipului ICMP:"
+
+#: ../src/firewall-config.glade.h:44
+msgid "ICMP Type"
+msgstr "Tip ICMP"
+
+#: ../src/firewall-config.glade.h:45
+msgid "Please select an ICMP type"
+msgstr "Selectați un tip de ICMP"
+
+#: ../src/firewall-config.glade.h:46
+msgid "Add Entry"
+msgstr "Adăugați intrare"
+
+#: ../src/firewall-config.glade.h:47
+msgid "Add Entries From File"
+msgstr "Adăugați intrări din fișier"
+
+#: ../src/firewall-config.glade.h:48
+msgid "Remove Selected Entry"
+msgstr "Eliminați intrarea selectată"
+
+#: ../src/firewall-config.glade.h:49
+msgid "Remove All Entries"
+msgstr "Eliminați toate intrările"
+
+#: ../src/firewall-config.glade.h:50
+msgid "Remove Entries From File"
+msgstr "Eliminați intrările din fișier"
+
+#: ../src/firewall-config.glade.h:52
+msgid "_File"
+msgstr "_Fişier"
+
+#: ../src/firewall-config.glade.h:53
+msgid "_Options"
+msgstr "_Opțiuni"
+
+#: ../src/firewall-config.glade.h:54
+msgid "Reload Firewalld"
+msgstr "Reîncărcați Paravanul de protecție"
+
+#: ../src/firewall-config.glade.h:55
+msgid ""
+"Reloads firewall rules. Current permanent configuration will become new "
+"runtime configuration. i.e. all runtime only changes done until reload are "
+"lost with reload if they have not been also in permanent configuration."
+msgstr ""
+"Reîncarcă regulile paravanului de protecție. Configurația permanentă curentă "
+"va deveni noua configurație de execuție. adică toate modificările efectuate "
+"numai în timpul execuției până la reîncărcare se pierd odată cu "
+"reîncărcarea, dacă nu au fost incluse și în configurația permanentă."
+
+#: ../src/firewall-config.glade.h:56
+msgid "Change which zone a network connection belongs to."
+msgstr "Schimbați zona de care aparține o conexiune de rețea."
+
+#: ../src/firewall-config.glade.h:58
+msgid "Change Default Zone"
+msgstr "Schimbați zona implicită"
+
+#: ../src/firewall-config.glade.h:59
+msgid "Change default zone for connections or interfaces."
+msgstr "Schimbați zona implicită pentru conexiuni sau interfețe."
+
+#: ../src/firewall-config.glade.h:60
+msgid "Change Log Denied"
+msgstr "Modificați LogDenied"
+
+#: ../src/firewall-config.glade.h:61
+msgid "Change LogDenied value."
+msgstr "Modificați valoarea LogDenied."
+
+#: ../src/firewall-config.glade.h:62
+msgid "Configure Automatic Helper Assigment"
+msgstr "Configurați atribuirea automată a asistenților"
+
+#: ../src/firewall-config.glade.h:63
+msgid "Configure Automatic Helper Assignment setting."
+msgstr "Configurați parametrul de atribuire automată a asistenților."
+
+#: ../src/firewall-config.glade.h:64
+msgid "Panic mode means that all incoming and outgoing packets are dropped."
+msgstr ""
+"Modul panică înseamnă că toate pachetele de intrare și ieșire sunt respinse."
+
+#: ../src/firewall-config.glade.h:65
+msgid "Panic Mode"
+msgstr "Modul panică"
+
+#: ../src/firewall-config.glade.h:66
+msgid "Make runtime configuration permanent"
+msgstr "Face permanentă configurația din timpul de execuție"
+
+#: ../src/firewall-config.glade.h:67
+msgid "Runtime To Permanent"
+msgstr "De la, din timpul de execuție, la permanentă"
+
+#: ../src/firewall-config.glade.h:68
+msgid "_View"
+msgstr "_Vizualizare"
+
+#: ../src/firewall-config.glade.h:69
+msgid "IPSets"
+msgstr "Seturi de IP"
+
+#: ../src/firewall-config.glade.h:70
+msgid "ICMP Types"
+msgstr "Tipuri ICMP"
+
+#: ../src/firewall-config.glade.h:71
+msgid "Helpers"
+msgstr "Asistenți"
+
+#: ../src/firewall-config.glade.h:72
+msgid "Direct Configuration"
+msgstr "Configurare directă"
+
+#: ../src/firewall-config.glade.h:73
+msgid "Active Bindings"
+msgstr "Asocieri active"
+
+#: ../src/firewall-config.glade.h:74
+msgid "_Help"
+msgstr "_Ajutor"
+
+#: ../src/firewall-config.glade.h:75
+msgid "Change Zone"
+msgstr "Schimbă zona"
+
+#: ../src/firewall-config.glade.h:76
+msgid "Change zone of binding"
+msgstr "Schimbă zona de asociere"
+
+#: ../src/firewall-config.glade.h:77
+msgid ""
+"Hide active runtime bindings of connections, interfaces and sources to zones"
+msgstr ""
+"Ascunde asocierile active în timp de execuție ale conexiunilor, interfețelor "
+"și surselor față de zone"
+
+#: ../src/firewall-config.glade.h:78
+msgid ""
+"Show active runtime bindings of connections, interfaces and sources to zones"
+msgstr ""
+"Arată asocierile active în timp de execuție ale conexiunilor, interfețelor "
+"și surselor față de zone"
+
+#: ../src/firewall-config.glade.h:79
+msgid "Configuration:"
+msgstr "Configurație:"
+
+#: ../src/firewall-config.glade.h:80
+msgid ""
+"Currently visible configuration. Runtime configuration is the actual active "
+"configuration. Permanent configuration will be active after service or "
+"system reload or restart."
+msgstr ""
+"Configurația vizibilă în prezent. Configurația în timp de execuție este "
+"configurația activă reală. Configurația permanentă va fi activă după "
+"reîncărcarea sau repornirea serviciului sau a sistemului."
+
+#: ../src/firewall-config.glade.h:81
+msgid ""
+"A firewalld zone defines the level of trust for network connections, "
+"interfaces and source addresses bound to the zone. The zone combines "
+"services, ports, protocols, masquerading, port/packet forwarding, icmp "
+"filters and rich rules. The zone can be bound to interfaces and source "
+"addresses."
+msgstr ""
+"O zonă protejată de paravanul de protecție definește nivelul de încredere "
+"pentru conexiunile de rețea, interfețele și adresele sursă asociate la zona "
+"respectivă. Zona combină servicii, porturi, protocoale, mascare, "
+"redirecționare de porturi/pachete, filtre icmp și reguli complexe. Zona "
+"poate fi asociată cu interfețe și adrese sursă."
+
+#: ../src/firewall-config.glade.h:83
+msgid "Add Zone"
+msgstr "Adăugă o zonă"
+
+#: ../src/firewall-config.glade.h:84
+msgid "Edit Zone"
+msgstr "Editează zona"
+
+#: ../src/firewall-config.glade.h:85
+msgid "Remove Zone"
+msgstr "Elimină zona"
+
+#: ../src/firewall-config.glade.h:86
+msgid "Load Zone Defaults"
+msgstr "Încărcarcă valorile implicite ale zonei"
+
+#: ../src/firewall-config.glade.h:87
+msgid ""
+"Here you can define which services are trusted in the zone. Trusted services "
+"are accessible from all hosts and networks that can reach the machine from "
+"connections, interfaces and sources bound to this zone."
+msgstr ""
+"Aici puteți defini ce servicii sunt de încredere în zona respectivă. "
+"Serviciile de încredere sunt accesibile de la toate gazdele și rețelele care "
+"pot ajunge la mașină prin conexiuni, interfețe și surse asociate cu această "
+"zonă."
+
+#: ../src/firewall-config.glade.h:88
+msgid "Services"
+msgstr "Servicii"
+
+#: ../src/firewall-config.glade.h:89
+msgid ""
+"Add additional ports or port ranges, which need to be accessible for all "
+"hosts or networks that can connect to the machine."
+msgstr ""
+"Adăugați porturi sau intervale de porturi suplimentare, care trebuie să fie "
+"accesibile pentru toate gazdele sau rețelele care se pot conecta la mașină."
+
+#: ../src/firewall-config.glade.h:90
+msgid "Add Port"
+msgstr "Adăugă un port"
+
+#: ../src/firewall-config.glade.h:91
+msgid "Edit Port"
+msgstr "Editează portul"
+
+#: ../src/firewall-config.glade.h:92
+msgid "Remove Port"
+msgstr "Elimină portul"
+
+#: ../src/firewall-config.glade.h:93
+msgid "Ports"
+msgstr "Porturi"
+
+#: ../src/firewall-config.glade.h:94
+msgid "Add protocols, which need to be accessible for all hosts or networks."
+msgstr ""
+"Adăugați protocoale, care trebuie să fie accesibile pentru toate gazdele sau "
+"rețelele."
+
+#: ../src/firewall-config.glade.h:95
+msgid "Add Protocol"
+msgstr "Adaugă protocol"
+
+#: ../src/firewall-config.glade.h:96
+msgid "Edit Protocol"
+msgstr "Editează protocolul"
+
+#: ../src/firewall-config.glade.h:97
+msgid "Remove Protocol"
+msgstr "Elimină protocolul"
+
+#: ../src/firewall-config.glade.h:98
+msgid "Protocols"
+msgstr "Protocoale"
+
+#: ../src/firewall-config.glade.h:99
+msgid ""
+"Add additional source ports or port ranges, which need to be accessible for "
+"all hosts or networks that can connect to the machine."
+msgstr ""
+"Adăugați porturi sursă sau intervale de porturi suplimentare, care trebuie "
+"să fie accesibile pentru toate gazdele sau rețelele care se pot conecta la "
+"mașină."
+
+#: ../src/firewall-config.glade.h:100
+msgid "Source Ports"
+msgstr "Porturi sursă"
+
+#: ../src/firewall-config.glade.h:101
+msgid ""
+"Masquerading allows you to set up a host or router that connects your local "
+"network to the internet. Your local network will not be visible and the "
+"hosts appear as a single address on the internet. Masquerading is IPv4 only."
+msgstr ""
+"Mascarea vă permite să configurați o gazdă sau un router care conectează "
+"rețeaua locală la internet. Rețeaua dvs. locală nu va fi vizibilă, iar "
+"gazdele apar ca o singură adresă în Internet. Mascarea este numai pentru "
+"protocolul IPv4."
+
+#: ../src/firewall-config.glade.h:102
+msgid "Masquerade zone"
+msgstr "Zonă mascată"
+
+#: ../src/firewall-config.glade.h:103
+msgid ""
+"If you enable masquerading, IP forwarding will be enabled for your IPv4 "
+"networks."
+msgstr ""
+"Dacă activați mascarea, va fi activată redirecționarea IP pentru rețelele "
+"dvs. ce utilizează protocolul IPv4."
+
+#: ../src/firewall-config.glade.h:104
+msgid "Masquerading"
+msgstr "Mascarea"
+
+#: ../src/firewall-config.glade.h:105
+msgid ""
+"Add entries to forward ports either from one port to another on the local "
+"system or from the local system to another system. Forwarding to another "
+"system is only useful if the interface is masqueraded. Port forwarding is "
+"IPv4 only."
+msgstr ""
+"Adăugați intrări pentru a redirecționa porturile fie de la un port la altul "
+"pe sistemul local, fie de la sistemul local la un alt sistem. "
+"Redirecționarea către un alt sistem este utilă numai dacă interfața este "
+"mascată. Redirecționarea porturilor este numai pentru protocolul IPv4."
+
+#: ../src/firewall-config.glade.h:106
+msgid "Add Forward Port"
+msgstr "Adaugă port de redirecționare"
+
+#: ../src/firewall-config.glade.h:107
+msgid "Edit Forward Port"
+msgstr "Editează portul de redirecționare"
+
+#: ../src/firewall-config.glade.h:108
+msgid "Remove Forward Port"
+msgstr "Elimină portul de redirecționare"
+
+#: ../src/firewall-config.glade.h:109
+msgid ""
+"The Internet Control Message Protocol (ICMP) is mainly used to send error "
+"messages between networked computers, but additionally for informational "
+"messages like ping requests and replies."
+msgstr ""
+"Protocolul de mesaje de control în Internet („Internet Control Message "
+"Protocol”: ICMP) este utilizat în principal pentru a trimite mesaje de "
+"eroare între calculatoarele din rețea, dar și pentru mesaje informative, cum "
+"ar fi cererile și răspunsurile la ping."
+
+#: ../src/firewall-config.glade.h:110
+msgid ""
+"Mark the ICMP types in the list, which should be rejected. All other ICMP "
+"types are allowed to pass the firewall. The default is no limitation."
+msgstr ""
+"Marcați tipurile ICMP din listă care trebuie respinse. Toate celelalte "
+"tipuri ICMP pot trece prin paravanul de protecție. Valoarea implicită este "
+"nicio limitare."
+
+#: ../src/firewall-config.glade.h:111
+msgid ""
+"If Invert Filter is enabled, marked ICMP entries are accepted and the others "
+"are rejected. In a zone with the target DROP, they are dropped."
+msgstr ""
+"Dacă modul „Inversare filtru” este activat, intrările ICMP marcate sunt "
+"acceptate, iar celelalte sunt respinse. Într-o zonă cu țintă DROP, acestea "
+"sunt înlăturate."
+
+#: ../src/firewall-config.glade.h:112
+msgid "Invert Filter"
+msgstr "Inversare filtru"
+
+#: ../src/firewall-config.glade.h:113
+msgid "ICMP Filter"
+msgstr "Filtru ICMP"
+
+#: ../src/firewall-config.glade.h:114
+msgid "Here you can set rich language rules for the zone."
+msgstr "Aici puteți defini reguli complexe pentru zona respectivă."
+
+#: ../src/firewall-config.glade.h:115
+msgid "Add Rich Rule"
+msgstr "Adaugă regulă complexă"
+
+#: ../src/firewall-config.glade.h:116
+msgid "Edit Rich Rule"
+msgstr "Editează regula complexă"
+
+#: ../src/firewall-config.glade.h:117
+msgid "Remove Rich Rule"
+msgstr "Elimină regula complexă"
+
+#: ../src/firewall-config.glade.h:118
+msgid "Rich Rules"
+msgstr "Reguli complexe"
+
+#: ../src/firewall-config.glade.h:119
+msgid ""
+"Add entries to bind interfaces to the zone. If the interface will be used by "
+"a connection, the zone will be set to the zone specified in the connection."
+msgstr ""
+"Adăugați intrări pentru a asocia interfețe la zonă. În cazul în care "
+"interfața va fi utilizată de o conexiune, zona va fi stabilită la zona "
+"specificată în conexiune."
+
+#: ../src/firewall-config.glade.h:120
+msgid "Add Interface"
+msgstr "Adaugă o interfață"
+
+#: ../src/firewall-config.glade.h:121
+msgid "Edit Interface"
+msgstr "Editează interfața"
+
+#: ../src/firewall-config.glade.h:122
+msgid "Remove Interface"
+msgstr "Elimină interfața"
+
+#: ../src/firewall-config.glade.h:124
+msgid ""
+"Add entries to bind source addresses or areas to the zone. You can also bind "
+"to a MAC source address, but with limitations. Port forwarding and "
+"masquerading will not work for MAC source bindings."
+msgstr ""
+"Adăugați intrări pentru a asocia adrese sursă sau zone cu zona. Puteți, de "
+"asemenea, asocia o adresă sursă MAC, dar cu anumite limitări. "
+"Redirecționarea porturilor și mascarea nu vor funcționa pentru asocierile cu "
+"adresa sursă MAC."
+
+#: ../src/firewall-config.glade.h:125
+msgid "Add Source"
+msgstr "Adaugă sursa"
+
+#: ../src/firewall-config.glade.h:126
+msgid "Edit Source"
+msgstr "Editează sursa"
+
+#: ../src/firewall-config.glade.h:127
+msgid "Remove Source"
+msgstr "Elimină sursa"
+
+#: ../src/firewall-config.glade.h:129
+msgid "Zones"
+msgstr "Zone"
+
+#: ../src/firewall-config.glade.h:130
+msgid ""
+"A firewalld service is a combination of ports, protocols, modules and "
+"destination addresses."
+msgstr ""
+"Un serviciu protejat de paravanul de protecție este o combinație de porturi, "
+"protocoale, module și adrese de destinație."
+
+#: ../src/firewall-config.glade.h:132
+msgid "Add Service"
+msgstr "Adaugă serviciu"
+
+#: ../src/firewall-config.glade.h:133
+msgid "Edit Service"
+msgstr "Editează serviciul"
+
+#: ../src/firewall-config.glade.h:134
+msgid "Remove Service"
+msgstr "Elimină serviciul"
+
+#: ../src/firewall-config.glade.h:135
+msgid "Load Service Defaults"
+msgstr "Încarcă valorile implicite ale serviciului"
+
+#: ../src/firewall-config.glade.h:136
+msgid ""
+"Add additional ports or port ranges, which need to be accessible for all "
+"hosts or networks."
+msgstr ""
+"Adăugați porturi sau intervale de porturi suplimentare, care trebuie să fie "
+"accesibile pentru toate gazdele sau rețelele."
+
+#: ../src/firewall-config.glade.h:137
+msgid "Edit Entry"
+msgstr "Editează intrarea"
+
+#: ../src/firewall-config.glade.h:138
+msgid "Remove Entry"
+msgstr "Elimină intrarea"
+
+#: ../src/firewall-config.glade.h:139
+msgid ""
+"Add additional source ports or port ranges, which need to be accessible for "
+"all hosts or networks."
+msgstr ""
+"Adăugați porturi sursă sau intervale de porturi suplimentare, care trebuie "
+"să fie accesibile pentru toate gazdele sau rețelele."
+
+#: ../src/firewall-config.glade.h:140
+msgid "Source Port"
+msgstr "Port sursă"
+
+#: ../src/firewall-config.glade.h:141
+msgid "Netfilter helper modules are needed for some services."
+msgstr "Modulele de asistență Netfilter sunt necesare pentru anumite servicii."
+
+#: ../src/firewall-config.glade.h:142
+msgid "Modules"
+msgstr "Module"
+
+#: ../src/firewall-config.glade.h:143
+msgid ""
+"If you specify destination addresses, the service entry will be limited to "
+"the destination address and type. If both entries are empty, there is no "
+"limitation."
+msgstr ""
+"Dacă specificați adrese de destinație, intrarea serviciului va fi limitată "
+"la adresa și tipul de destinație. Dacă ambele intrări sunt goale, nu există "
+"nicio limitare."
+
+#: ../src/firewall-config.glade.h:144
+msgid "IPv4:"
+msgstr "IPv4:"
+
+#: ../src/firewall-config.glade.h:145
+msgid "IPv6:"
+msgstr "IPv6:"
+
+#: ../src/firewall-config.glade.h:146
+msgid ""
+"Services can only be changed in the permanent configuration view. The "
+"runtime configuration of services is fixed."
+msgstr ""
+"Serviciile pot fi modificate numai în vizualizarea de configurare "
+"permanentă. Configurația serviciilor în timpul execuției este imuabilă."
+
+#: ../src/firewall-config.glade.h:147
+msgid ""
+"An IPSet can be used to create white or black lists and is able to store for "
+"example IP addresses, port numbers or MAC addresses. "
+msgstr ""
+"Un Set-IP poate fi utilizat pentru a crea liste albe sau negre și poate "
+"stoca, de exemplu, adrese IP, numere de port sau adrese MAC. "
+
+#: ../src/firewall-config.glade.h:148
+msgid "IPSet"
+msgstr "Set-IP"
+
+#: ../src/firewall-config.glade.h:149
+msgid "Add IPSet"
+msgstr "Adaugă un Set-IP"
+
+#: ../src/firewall-config.glade.h:150
+msgid "Edit IPSet"
+msgstr "Editează Setul-IP"
+
+#: ../src/firewall-config.glade.h:151
+msgid "Remove IPSet"
+msgstr "Elimină Setul-IP"
+
+#: ../src/firewall-config.glade.h:152
+msgid "Load IPSet Defaults"
+msgstr "Încarcă valorile implicite ale Setului-IP"
+
+#: ../src/firewall-config.glade.h:153
+msgid ""
+"Entries of the IPSet. You will only be able to see entries of ipsets that "
+"are not using the timeout option, also only the entries, that have been "
+"added by firewalld. Entries, that have been directly added with the ipset "
+"command wil not be listed here."
+msgstr ""
+"Intrările din Seturile-IP. Veți putea vedea numai intrările din Seturile-IP "
+"care nu utilizează opțiunea „timeout” (timp așteptare), precum și numai "
+"intrările care au fost adăugate de «firewalld». Intrările care au fost "
+"adăugate direct cu comanda «ipset» nu vor fi listate aici."
+
+#: ../src/firewall-config.glade.h:154
+msgid ""
+"This IPSet uses the timeout option, therefore no entries are visible here. "
+"The entries should be taken care directly with the ipset command."
+msgstr ""
+"Acest Set-IP utilizează opțiunea „timeout”, prin urmare, aici nu sunt "
+"vizibile intrări. Intrările trebuie să fie preluate direct cu comanda "
+"«ipset»."
+
+#: ../src/firewall-config.glade.h:155
+msgid "Add"
+msgstr "Adaugă"
+
+#: ../src/firewall-config.glade.h:157
+msgid "Entries"
+msgstr "Intrări"
+
+#: ../src/firewall-config.glade.h:158
+msgid ""
+"IPSets can only be created or deleted in the permanent configuration view."
+msgstr ""
+"Seturile-IP pot fi create sau șterse numai în vizualizarea de configurare "
+"permanentă."
+
+#: ../src/firewall-config.glade.h:159
+msgid ""
+"A firewalld icmptype provides the information for an Internet Control "
+"Message Protocol (ICMP) type for firewalld."
+msgstr ""
+"Un tip „icmptype: ? de firewalld” oferă informații pentru un tip ICMP "
+"(Internet Control Message Protocol) pentru «firewalld»."
+
+#: ../src/firewall-config.glade.h:160
+msgid "Add ICMP Type"
+msgstr "Adaugă un tip ICMP"
+
+#: ../src/firewall-config.glade.h:161
+msgid "Edit ICMP Type"
+msgstr "Editează tipul ICMP"
+
+#: ../src/firewall-config.glade.h:162
+msgid "Remove ICMP Type"
+msgstr "Elimină tipul ICMP"
+
+#: ../src/firewall-config.glade.h:163
+msgid "Load ICMP Type Defaults"
+msgstr "Încarcă valorile implicite ale tipului ICMP"
+
+#: ../src/firewall-config.glade.h:164
+msgid "Specify whether this ICMP Type is available for IPv4 and/or IPv6."
+msgstr ""
+"Specificați dacă acest tip ICMP este disponibil pentru IPv4 și/sau IPv6."
+
+#: ../src/firewall-config.glade.h:165
+msgid ""
+"ICMP Types can only be changed in the permanent configuration view. The "
+"runtime configuration of ICMP Types is fixed."
+msgstr ""
+"Tipurile ICMP pot fi modificate numai în vizualizarea de configurare "
+"permanentă. Configurația în timpul execuției a tipurilor ICMP este imuabilă."
+
+#: ../src/firewall-config.glade.h:166
+msgid ""
+"A connection tracking helper is assisting to make protocols work that are "
+"using different flows for signaling and data transfers. The data transfers "
+"are using ports that are unrelated to the signaling connection and are "
+"therefore blocked by the firewall without the helper."
+msgstr ""
+"Un asistent de urmărire a conexiunilor ajută la funcționarea protocoalelor "
+"care utilizează fluxuri diferite pentru semnalizare și transferuri de date. "
+"Transferurile de date utilizează porturi care nu au legătură cu conexiunea "
+"de semnalizare și, prin urmare, sunt blocate de firewall fără ajutorul "
+"acestui asistent."
+
+#: ../src/firewall-config.glade.h:167
+msgid "Define ports or port ranges, which are monitored by the helper."
+msgstr ""
+"Definiți porturile sau intervalele de porturi care sunt monitorizate de "
+"către asistent."
+
+#: ../src/firewall-config.glade.h:168
+msgid ""
+"The direct configuration gives a more direct access to the firewall. These "
+"options require user to know basic iptables concepts, i.e. tables, chains, "
+"commands, parameters and targets. Direct configuration should be used only "
+"as a last resort when it is not possible to use other firewalld features."
+msgstr ""
+"Configurația directă oferă un acces mai direct la paravanul de protecție. "
+"Aceste opțiuni presupun ca utilizatorul să cunoască conceptele de bază ale "
+"iptables, adică tabele, lanțuri, comenzi, parametri și obiective. "
+"Configurația directă ar trebui să fie utilizată doar în ultimă instanță, "
+"atunci când nu este posibil să se utilizeze alte caracteristici ale "
+"«firewalld»."
+
+#: ../src/firewall-config.glade.h:169
+msgid ""
+"The ipv argument of each option has to be ipv4 or ipv6 or eb. With ipv4 it "
+"will be for iptables, with ipv6 for ip6tables and with eb for ethernet "
+"bridges (ebtables)."
+msgstr ""
+"Argumentul ipv al fiecărei opțiuni trebuie să fie ipv4 sau ipv6 sau eb. Cu "
+"ipv4 va fi pentru iptables, cu ipv6 pentru ip6tables și cu eb pentru punți "
+"de acces ethernet (ebtables)."
+
+#: ../src/firewall-config.glade.h:170
+msgid "Additional chains for use with rules."
+msgstr "Lanțuri suplimentare pentru utilizare cu reguli."
+
+#: ../src/firewall-config.glade.h:171
+msgid "Add Chain"
+msgstr "Adaugă lanț"
+
+#: ../src/firewall-config.glade.h:172
+msgid "Edit Chain"
+msgstr "Editează lanțul"
+
+#: ../src/firewall-config.glade.h:173
+msgid "Remove Chain"
+msgstr "Elimină lanțul"
+
+#: ../src/firewall-config.glade.h:174
+msgid "Chains"
+msgstr "Lanțuri"
+
+#: ../src/firewall-config.glade.h:175
+msgid ""
+"Add a rule with the arguments args to a chain in a table with a priority."
+msgstr ""
+"Adăugați o regulă cu argumentele argumente la un lanț dintr-un tabel cu o "
+"prioritate."
+
+#: ../src/firewall-config.glade.h:176
+msgid "Add Rule"
+msgstr "Adaugă regulă"
+
+#: ../src/firewall-config.glade.h:177
+msgid "Edit Rule"
+msgstr "Editează regula"
+
+#: ../src/firewall-config.glade.h:178
+msgid "Remove Rule"
+msgstr "Elimină regula"
+
+#: ../src/firewall-config.glade.h:179
+msgid ""
+"The priority is used to order rules. Priority 0 means add rule on top of the "
+"chain, with a higher priority the rule will be added further down. Rules "
+"with the same priority are on the same level and the order of these rules is "
+"not fixed and may change. If you want to make sure that a rule will be added "
+"after another one, use a low priority for the first and a higher for the "
+"following."
+msgstr ""
+"Prioritatea este utilizată pentru a ordona regulile. Prioritatea 0 înseamnă "
+"adăugarea regulii în partea de sus a lanțului, iar cu o prioritate mai mare, "
+"regula va fi adăugată mai jos. Regulile cu aceeași prioritate se află la "
+"același nivel, iar ordinea acestor reguli nu este fixă și se poate schimba. "
+"Dacă doriți să vă asigurați că o regulă va fi adăugată după o alta, "
+"utilizați o prioritate scăzută pentru prima și una mai mare pentru "
+"următoarele."
+
+#: ../src/firewall-config.glade.h:180
+msgid "Rules"
+msgstr "Reguli"
+
+#: ../src/firewall-config.glade.h:181
+msgid ""
+"The passthrough rules are directly passed through to the firewall and are "
+"not placed in special chains. All iptables, ip6tables and ebtables options "
+"can be used."
+msgstr ""
+"Regulile transmise direct sunt trecute direct în paravanul de protecție și "
+"nu sunt plasate în lanțuri speciale. Pot fi utilizate toate opțiunile "
+"iptables, ip6tables și ebtables."
+
+#: ../src/firewall-config.glade.h:182
+msgid "Add Passthrough"
+msgstr "Adaugă regulă transmisă direct"
+
+#: ../src/firewall-config.glade.h:183
+msgid "Edit Passthrough"
+msgstr "Editează regula transmisă direct"
+
+#: ../src/firewall-config.glade.h:184
+msgid "Remove Passthrough"
+msgstr "Elimină regula transmisă direct"
+
+#: ../src/firewall-config.glade.h:185
+msgid "Please be careful with passthrough rules to not damage the firewall."
+msgstr ""
+"Vă rugăm să aveți grijă cu regulile transmise direct pentru a nu deteriora "
+"paravanul de protecție."
+
+#: ../src/firewall-config.glade.h:186
+msgid "Passthrough"
+msgstr "Regulă transmisă direct"
+
+#: ../src/firewall-config.glade.h:187
+msgid "Current default zone of the system."
+msgstr "Zona implicită curentă a sistemului."
+
+#: ../src/firewall-config.glade.h:188
+msgctxt ""
+"Meaning: Log of denied packets. But this is too long. LogDenied is also the "
+"parameter used in firewalld.conf."
+msgid "Log Denied:"
+msgstr "Jurnal respinse:"
+
+#: ../src/firewall-config.glade.h:189
+msgid "Panic Mode:"
+msgstr "Modul panică:"
+
+#: ../src/firewall-config.glade.h:190
+msgctxt ""
+"Meaning: Log of denied packets. But this is too long. LogDenied is also the "
+"parameter used in firewalld.conf."
+msgid "Automatic Helpers:"
+msgstr "Asistenți automați:"
+
+#: ../src/firewall-config.glade.h:191
+msgid "Default Zone:"
+msgstr "Zona implicită:"
+
+#: ../src/firewall-config.glade.h:193
+msgid "Please enter an interface name:"
+msgstr "Introduceți un nume de interfață:"
+
+#: ../src/firewall-config.glade.h:194
+msgid "Base IPSet Settings"
+msgstr "Parametrii de bază ai Setului-IP"
+
+#: ../src/firewall-config.glade.h:195
+msgid "Please configure base ipset settings:"
+msgstr "Configurați parametrii de bază ai «ipset»:"
+
+#: ../src/firewall-config.glade.h:196
+msgid "Type:"
+msgstr "Tip:"
+
+#: ../src/firewall-config.glade.h:197
+msgid "Timeout:"
+msgstr "Timpul de așteptare:"
+
+#: ../src/firewall-config.glade.h:198
+msgid "Hashsize:"
+msgstr "Dimensiune hash:"
+
+#: ../src/firewall-config.glade.h:199
+msgid "Maxelem:"
+msgstr "Nr. max. de elem.:"
+
+#: ../src/firewall-config.glade.h:200
+msgid "Timeout value in seconds"
+msgstr "Valoarea timpului de așteptare în secunde"
+
+#: ../src/firewall-config.glade.h:201
+msgid "Initial hash size, default 1024"
+msgstr "Dimensiunea inițială a hash-ului, implicit 1024"
+
+#: ../src/firewall-config.glade.h:202
+msgid "Max number of elements, default 65536"
+msgstr "Numărul maxim de elemente, implicit 65536"
+
+#: ../src/firewall-config.glade.h:203
+msgid "Please select an ipset:"
+msgstr "Selectați un ipset:"
+
+#: ../src/firewall-config.glade.h:205
+msgid "Please enter an ipset entry:"
+msgstr "Introduceți o intrare de ipset:"
+
+#: ../src/firewall-config.glade.h:206
+msgid "Log Denied"
+msgstr "Jurnal respinse"
+
+#: ../src/firewall-config.glade.h:207
+msgid "Please select the log denied value:"
+msgstr "Selectați valoarea jurnalului de pachete respinsei:"
+
+#: ../src/firewall-config.glade.h:208
+msgid "Mark"
+msgstr "Marcaj"
+
+#: ../src/firewall-config.glade.h:209
+msgid "Please enter a mark with an optional mask."
+msgstr "Introduceți un marcaj cu o mască opțională."
+
+#: ../src/firewall-config.glade.h:210
+msgid "The mark and the mask fields are both 32 bits wide unsigned numbers."
+msgstr ""
+"Câmpurile marcaj și mască sunt amândouă numere fără semn pe 32 de biți."
+
+#: ../src/firewall-config.glade.h:211
+msgid "Mark:"
+msgstr "Marcaj:"
+
+#: ../src/firewall-config.glade.h:212
+msgid "Mask:"
+msgstr "Mască:"
+
+#: ../src/firewall-config.glade.h:213
+msgid "Please select a netfilter conntrack helper:"
+msgstr ""
+"Selectați un asistent de urmărire a conexiunii „conntrack” pentru netfilter:"
+
+#: ../src/firewall-config.glade.h:214
+msgid "- Select -"
+msgstr "- Selectați -"
+
+#: ../src/firewall-config.glade.h:215
+msgid "Other Module:"
+msgstr "Alt modul:"
+
+#: ../src/firewall-config.glade.h:216
+msgid "Port and Protocol"
+msgstr "Port și Protocol"
+
+#: ../src/firewall-config.glade.h:217
+msgid "Please enter a port and protocol."
+msgstr "Introduceți un port și un protocol."
+
+#: ../src/firewall-config.glade.h:218
+msgid "Direct Rule"
+msgstr "Regulă directă"
+
+#: ../src/firewall-config.glade.h:219
+msgid "Please select ipv and table, chain priority and enter the args."
+msgstr ""
+"Selectați ipv și tabelul, prioritatea lanțului și introduceți argumentele."
+
+#: ../src/firewall-config.glade.h:220
+msgid "Priority:"
+msgstr "Prioritate:"
+
+#: ../src/firewall-config.glade.h:222
+msgid "Please enter a protocol."
+msgstr "Introduceți un protocol."
+
+#: ../src/firewall-config.glade.h:223
+msgid "Other Protocol:"
+msgstr "Alt protocol:"
+
+#: ../src/firewall-config.glade.h:224
+msgid "Rich Rule"
+msgstr "Regulă complexă"
+
+#: ../src/firewall-config.glade.h:225
+msgid "Please enter a rich rule."
+msgstr "Introduceți o regulă complexă."
+
+#: ../src/firewall-config.glade.h:226
+msgid "For host or network allow or denylisting deactivate the element."
+msgstr ""
+"Pentru gazdă sau rețea, adăugarea acesteia la lista de permitere sau de "
+"respingere, exclude elementul din regulă."
+
+#: ../src/firewall-config.glade.h:227
+msgid "Source:"
+msgstr "Sursa:"
+
+#: ../src/firewall-config.glade.h:228
+msgid "Destination:"
+msgstr "Destinația:"
+
+#: ../src/firewall-config.glade.h:229
+msgid "Log:"
+msgstr "Jurnal:"
+
+#: ../src/firewall-config.glade.h:230
+msgid "Audit:"
+msgstr "Audit:"
+
+#: ../src/firewall-config.glade.h:231
+msgid "ipv4 and ipv6"
+msgstr "ipv4 și ipv6"
+
+#: ../src/firewall-config.glade.h:232
+msgid "inverted"
+msgstr "inversat"
+
+#: ../src/firewall-config.glade.h:237
+msgid ""
+"To enable this Action has to be 'reject' and Family either 'ipv4' or 'ipv6' "
+"(not both)."
+msgstr ""
+"Pentru a activa acest lucru, «Acțiunea» trebuie să fie „reject” și «Familia» "
+"trebuie să fie, fie „ipv4”, fie „ipv6” (nu ambele)."
+
+#: ../src/firewall-config.glade.h:238
+msgid "with Type:"
+msgstr "cu Tipul:"
+
+#: ../src/firewall-config.glade.h:239
+msgid "With limit:"
+msgstr "Cu limita:"
+
+#: ../src/firewall-config.glade.h:240
+msgid "/"
+msgstr "/"
+
+#: ../src/firewall-config.glade.h:245
+msgid "Prefix:"
+msgstr "Prefix:"
+
+#: ../src/firewall-config.glade.h:246
+msgid "Level:"
+msgstr "Nivel:"
+
+#: ../src/firewall-config.glade.h:263
+msgid "Element:"
+msgstr "Element:"
+
+#: ../src/firewall-config.glade.h:264
+msgid "Action:"
+msgstr "Acțiune:"
+
+#: ../src/firewall-config.glade.h:265
+msgid "Base Service Settings"
+msgstr "Parametrii de bază serviciului"
+
+#: ../src/firewall-config.glade.h:266
+msgid "Please configure base service settings:"
+msgstr "Configurați parametrii de bază ai serviciului:"
+
+#: ../src/firewall-config.glade.h:267
+msgid "Please select a service."
+msgstr "Selectați un serviciu."
+
+#: ../src/firewall-config.glade.h:268
+msgid "Please enter a source."
+msgstr "Introduceți o sursă."
+
+#: ../src/firewall-config.glade.h:269
+msgid "label"
+msgstr "etichetă"
+
+#: ../src/firewall-config.glade.h:270
+msgid "Base Zone Settings"
+msgstr "Parametrii de bază ai zonei"
+
+#: ../src/firewall-config.glade.h:271
+msgid "Please configure base zone settings:"
+msgstr "Configurați parametrii de bază ai zonei:"
+
+#: ../src/firewall-config.glade.h:272
+msgid "Default Target"
+msgstr "Ținta implicită"
+
+#: ../src/firewall-config.glade.h:273
+msgid "Target:"
+msgstr "Ținta:"
+
+#~ msgid "Context"
+#~ msgstr "Context"
+
+#~ msgid "Command line"
+#~ msgstr "Linia de comandă"
+
+#~ msgid "User name"
+#~ msgstr "Numele utilizatorului"
+
+#~ msgid "User id"
+#~ msgstr "ID utilizator"
+
+#~ msgid "Please enter the command line."
+#~ msgstr "Introduceți linia de comandă."
+
+#~ msgid "Please enter the context."
+#~ msgstr "Introduceți contextul."
+
+#~ msgid ""
+#~ "Lockdown locks firewall configuration so that only applications on "
+#~ "lockdown whitelist are able to change it."
+#~ msgstr ""
+#~ "Carantina blochează configurația paravanului de protecție, astfel încât "
+#~ "numai aplicațiile de pe lista albă a acesteia să o poată modifica."
+
+#~ msgid "Lockdown"
+#~ msgstr "Modul carantină"
+
+#~ msgid "Lockdown Whitelist"
+#~ msgstr "Lista albă de carantină"
+
+#~ msgid ""
+#~ "The lockdown feature is a light version of user and application policies "
+#~ "for firewalld. It limits changes to the firewall. The lockdown whitelist "
+#~ "can contain commands, contexts, users and user ids."
+#~ msgstr ""
+#~ "Funcția de carantină este o versiune ușoară a politicilor de utilizator "
+#~ "și de aplicație pentru «firewalld». Aceasta limitează modificările aduse "
+#~ "paravanului de protecție. Lista albă de carantină poate conține comenzi, "
+#~ "contexte, utilizatori și ID-uri de utilizator."
+
+#~ msgid ""
+#~ "The context is the security (SELinux) context of a running application or "
+#~ "service. To get the context of a running application use <tt>ps -e --"
+#~ "context</tt>."
+#~ msgstr ""
+#~ "Contextul este contextul de securitate (SELinux) al unei aplicații sau al "
+#~ "unui serviciu care rulează. Pentru a obține contextul unei aplicații care "
+#~ "rulează, utilizați <tt>ps -e --context</tt>."
+
+#~ msgid "Add Context"
+#~ msgstr "Adaugă context"
+
+#~ msgid "Edit Context"
+#~ msgstr "Editează contextul"
+
+#~ msgid "Remove Context"
+#~ msgstr "Elimină contextul"
+
+#~ msgid "Contexts"
+#~ msgstr "Contexte"
+
+#~ msgid ""
+#~ "If a command entry on the whitelist ends with an asterisk '*', then all "
+#~ "command lines starting with the command will match. If the '*' is not "
+#~ "there the absolute command inclusive arguments must match."
+#~ msgstr ""
+#~ "Dacă o intrare de comandă din lista albă se termină cu un asterisc „*”, "
+#~ "atunci toate liniile de comandă care încep cu comanda respectivă se vor "
+#~ "potrivi. Dacă nu există „*”, trebuie să se potrivească comanda absolută, "
+#~ "inclusiv argumentele."
+
+#~ msgid "Add Command Line"
+#~ msgstr "Adaugă linia de comandă"
+
+#~ msgid "Edit Command Line"
+#~ msgstr "Editează linia de comandă"
+
+#~ msgid "Remove Command Line"
+#~ msgstr "Elimină linia de comandă"
+
+#~ msgid "Command lines"
+#~ msgstr "Linii de comandă"
+
+#~ msgid "User names."
+#~ msgstr "Nume de utilizator."
+
+#~ msgid "Add User Name"
+#~ msgstr "Adaugă nume de utilizator"
+
+#~ msgid "Edit User Name"
+#~ msgstr "Editează numele de utilizator"
+
+#~ msgid "Remove User Name"
+#~ msgstr "Elimină numele de utilizator"
+
+#~ msgid "User names"
+#~ msgstr "Nume de utilizator"
+
+#~ msgid "User ids."
+#~ msgstr "Id-uri utilizator."
+
+#~ msgid "Add User Id"
+#~ msgstr "Adaugă id de utilizator"
+
+#~ msgid "Edit User Id"
+#~ msgstr "Editează id-ul utilizatorului"
+
+#~ msgid "Remove User Id"
+#~ msgstr "Elimină id-ul utilizatorului"
+
+#~ msgid "User Ids"
+#~ msgstr "Id-uri utilizator"
+
+#~ msgid "Lockdown:"
+#~ msgstr "Modul carantină:"
+
+#~ msgid "User ID"
+#~ msgstr "Id utilizator"
+
+#~ msgid "Please enter the user id."
+#~ msgstr "Introduceți id-ul utilizatorului."
+
+#~ msgid "Please enter the user name."
+#~ msgstr "Introduceți numele utilizatorului."

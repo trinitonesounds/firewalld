@@ -1,6 +1,6 @@
 name: release
 
-on: 
+on:
   push:
     tags:
     - 'v*'
@@ -14,17 +14,17 @@ jobs:
         iptables libdbus-1-dev libgirepository1.0-dev libglib2.0-dev \
         libxml2-utils nftables pkg-config python3-nftables xsltproc
 
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
 
     strategy:
       matrix:
-        python-version: [3.7]
+        python-version: [3.8]
 
     steps:
       - name: checkout (full)
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
@@ -35,7 +35,7 @@ jobs:
         run: sudo apt install -y ${{ env.apt-dependencies }}
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -44,7 +44,7 @@ jobs:
           ./autogen.sh
           ./configure
           make dist
-      
+
       - name: make release notes
         run: |
           set -- $(grep "^Version:" firewalld.spec |cut -f2 -d ' ' |tr '.' ' ')
@@ -56,7 +56,13 @@ jobs:
           elif test 0 -eq ${3}; then
             echo "This is a feature release. It also includes all bug fixes since v${1}.$(expr ${2} - 1).0."
             echo
+            echo "## Features"
+            echo
             git shortlog --format="%s (%h)" --no-merges --grep "^feat" v${1}.$(expr ${2} - 1).0..HEAD
+            echo
+            echo "## Fixes and Documentation"
+            echo
+            git shortlog --format="%s (%h)" --no-merges --grep "^\(fix\|doc\)" v${1}.$(expr ${2} - 1).0..HEAD
           else
             echo "This is a bug fix only release."
             echo

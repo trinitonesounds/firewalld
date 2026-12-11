@@ -26,7 +26,6 @@ nobase_dist_python_DATA = \
 	firewall/core/fw_ifcfg.py \
 	firewall/core/fw_ipset.py \
 	firewall/core/fw_nm.py \
-	firewall/core/fw_policies.py \
 	firewall/core/fw_policy.py \
 	firewall/core/fw.py \
 	firewall/core/fw_service.py \
@@ -44,7 +43,6 @@ nobase_dist_python_DATA = \
 	firewall/core/io/__init__.py \
 	firewall/core/io/io_object.py \
 	firewall/core/io/ipset.py \
-	firewall/core/io/lockdown_whitelist.py \
 	firewall/core/io/policy.py \
 	firewall/core/io/service.py \
 	firewall/core/io/zone.py \
@@ -75,15 +73,14 @@ nobase_dist_python_DATA = \
 	firewall/server/server.py
 
 EXTRA_DIST = \
+	conftest.py \
 	firewall/config/__init__.py.in \
 	$(dist_bin_SCRIPTS_in) $(dist_sbin_SCRIPTS_in)
 
 CLEANFILES = *~ *\# .\#* *.py?
 
-FLAKE8_IGNORE = E126,E127,E128,E201,E202,E203,E211,E221,E222,E225,E226,E231,E241,E251,E261,E262,E265,E266,E301,E302,E303,E305,E306,E402,E501,E502,W503,W504,E722,E741
 check-local:
-	find . -name '*.py' -or -name '*.py.in' |xargs flake8 --ignore="$(FLAKE8_IGNORE)"
-	flake8 --ignore="$(FLAKE8_IGNORE)" $(dist_bin_SCRIPTS_in) $(dist_sbin_SCRIPTS_in)
+	flake8
 	@echo
 	@for file in $(filter-out $(EXTRA_DIST:.in=),$(nobase_dist_python_DATA) $(dist_bin_SCRIPTS_in) $(dist_sbin_SCRIPTS_in)); do \
 		if ! grep "$${file}" ${top_srcdir}/po/POTFILES.in > /dev/null; then \

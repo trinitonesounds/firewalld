@@ -7,24 +7,14 @@
 ]>
 
 <!--
+  SPDX-License-Identifier: GPL-2.0-or-later
+
   This file is part of firewalld.
 
   Copyright (C) 2020 Red Hat, Inc.
+
   Authors:
   Eric Garver <eric@garver.life>
-
-  This program is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2 of the License, or
-  (at your option) any later version.
-
-  This program is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
 
 <refentry id="firewalld.policies">
@@ -52,24 +42,64 @@
             <title>What is a policy?</title>
 
             <para>
-                A policy applies a set of rules to traffic flowing between
+                A policy applies a set of rules to traffic flowing
                 between zones (see zones (see <citerefentry>
                 <refentrytitle>firewalld.zones</refentrytitle>
                 <manvolnum>5</manvolnum> </citerefentry>). The policy affects
                 traffic in a stateful unidirectional manner, e.g. zoneA to
-                zoneB. This allows asynchronous filtering policies.
+                zoneB. This allows asymmetric filtering policies.
             </para>
 
             <para>
                 A policy's relationship to zones is defined by assigning
                 a set of ingress zones and a set of egress zones.
-                For example, if the set of ingress zones contains "public" and
-                the set of egress zones contains "internal" then the policy will
-                affect all traffic flowing from the "public" zone to the "internal"
+                For example, if the set of ingress zones contains "internal" and
+                the set of egress zones contains "external" then the policy will
+                affect all traffic flowing from the "internal" zone to the "external"
                 zone. However, since policies are unidirectional it will not
-                apply to traffic flowing from "internal" to "public". Note that
-                the ingress set and egress set can contain multiple zones.
+                apply to traffic flowing from "external" to "internal".
+                The ingress set and egress set may contain multiple zones.
             </para>
+
+            <para>
+                Below as a visual representation of policy foobar followed by
+                the CLI commands to create it. This policy would affect traffic
+                flowing from the internal zone to the external zone. Initially,
+                the target is set to ACCEPT to allow all traffic. This is common
+                if the internal network is trusted.
+            </para>
+
+            <programlisting>
+                +----------+           +----------+
+                |          |  policy   |          |
+                | internal | --------> | external |
+                |   zone   |  foobar   |   zone   |
+                |          |           |          |
+                +----------+           +----------+
+            </programlisting>
+
+            <programlisting>
+                # firewall-cmd --permanent --new-policy foobar
+                # firewall-cmd --permanent --policy foobar --add-ingress-zone internal
+                # firewall-cmd --permanent --policy foobar --add-egress-zone external
+                # firewall-cmd --permanent --policy foobar --set-target ACCEPT
+                # firewall-cmd --reload
+            </programlisting>
+
+            <para>
+                Perhaps it makes sense to be more restrictive. This example
+                changes foobar so that it only allows: dns, http, and https
+                traffic. Everything else is blocked. Clients would only be
+                allowed to surf the web.
+            </para>
+
+            <programlisting>
+                # firewall-cmd --permanent --policy foobar --set-target REJECT
+                # firewall-cmd --permanent --policy foobar --add-service dns
+                # firewall-cmd --permanent --policy foobar --add-service http
+                # firewall-cmd --permanent --policy foobar --add-service https
+                # firewall-cmd --reload
+            </programlisting>
         </refsect2>
 
         <refsect2 id="activepolicies">
@@ -78,6 +108,11 @@
                 Policies only become active if all of the following are true.
             </para>
             <itemizedlist>
+                <listitem>
+                    <para>
+                        The policy is not disabled.
+                    </para>
+                </listitem>
                 <listitem>
                     <para>
                         The ingress zones list contain at least one regular zone

@@ -1,55 +1,48 @@
-# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Copyright (C) 2010-2016 Red Hat, Inc.
 #
 # Authors:
 # Thomas Woerner <twoerner@redhat.com>
-#
-# This program is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <http://www.gnu.org/licenses/>.
-
-__all__ = [ "FirewallD" ]
 
 from gi.repository import GLib
 
+import time
 import copy
 import dbus
 import dbus.service
+import dbus.mainloop.glib
 
 from firewall import config
 from firewall.core.fw import Firewall
 from firewall.core.rich import Rich_Rule
 from firewall.core.logger import log
-from firewall.client import FirewallClientZoneSettings
+from firewall.client import FirewallClientZoneSettings, FirewallClientPolicySettings
 from firewall.server.dbus import FirewallDBusException, DbusServiceObject
-from firewall.server.decorators import dbus_handle_exceptions, \
-                                       dbus_service_method, \
-                                       handle_exceptions, \
-                                       dbus_service_method_deprecated, \
-                                       dbus_service_signal_deprecated, \
-                                       dbus_polkit_require_auth
+from firewall.server.decorators import (
+    dbus_handle_exceptions,
+    dbus_service_method,
+    dbus_service_signal,
+    handle_exceptions,
+    dbus_service_method_deprecated,
+    dbus_service_signal_deprecated,
+    dbus_polkit_require_auth,
+)
 from firewall.server.config import FirewallDConfig
-from firewall.dbus_utils import dbus_to_python, \
-    command_of_sender, context_of_sender, uid_of_sender, user_of_uid, \
-    dbus_introspection_prepare_properties, \
-    dbus_introspection_add_properties, \
-    dbus_introspection_add_deprecated
+from firewall.dbus_utils import (
+    dbus_to_python,
+    dbus_introspection_prepare_properties,
+    dbus_introspection_add_properties,
+    dbus_introspection_add_deprecated,
+)
 from firewall.core.io.functions import check_on_disk_config
 from firewall.core.io.ipset import IPSet
 from firewall.core.io.icmptype import IcmpType
 from firewall.core.io.helper import Helper
-from firewall.core.fw_nm import nm_get_connection_of_interface, \
-                                nm_set_zone_of_connection
+from firewall.core.fw_nm import (
+    nm_get_connection_of_interface,
+    nm_set_zone_of_connection,
+)
 from firewall.core.fw_ifcfg import ifcfg_set_zone_of_interface
 from firewall import errors
 from firewall.errors import FirewallError
@@ -60,6 +53,7 @@ from firewall.errors import FirewallError
 #
 ############################################################################
 
+
 class FirewallD(DbusServiceObject):
     """FirewallD main class"""
 
@@ -69,15 +63,40 @@ class FirewallD(DbusServiceObject):
     """ Use config.dbus.PK_ACTION_CONFIG as a default """
 
     @handle_exceptions
-    def __init__(self, *args, **kwargs):
-        super(FirewallD, self).__init__(*args, **kwargs)
+    def __init__(self):
         self.fw = Firewall()
-        self.busname = args[0]
-        self.path = args[1]
         self.start()
+
+        dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+        bus = None
+        name = None
+
+        retries_before_log = 60  # seconds-ish
+        while True:
+            for retries in range(retries_before_log):
+                try:
+                    bus = dbus.SystemBus()
+                    name = dbus.service.BusName(config.dbus.DBUS_INTERFACE, bus=bus)
+                    break
+                except Exception:
+                    time.sleep(1)
+            else:
+                log.info1(
+                    f"Failed to connect to dbus after {retries_before_log} retries."
+                )
+
+            if bus and name:
+                break
+
+        super(FirewallD, self).__init__(name, config.dbus.DBUS_PATH)
+
+        self.busname = name
+        self.path = config.dbus.DBUS_PATH
+
         dbus_introspection_prepare_properties(self, config.dbus.DBUS_INTERFACE)
-        self.config = FirewallDConfig(self.fw.config, self.busname,
-                                      config.dbus.DBUS_PATH_CONFIG)
+        self.config = FirewallDConfig(
+            self.fw.config, self.busname, config.dbus.DBUS_PATH_CONFIG
+        )
 
     def __del__(self):
         self.stop()
@@ -87,7 +106,7 @@ class FirewallD(DbusServiceObject):
         # tests if iptables and ip6tables are usable using test functions
         # loads default firewall rules for iptables and ip6tables
         log.debug1("start()")
-        self._timeouts = { }
+        self._timeouts = {}
         return self.fw.start()
 
     @handle_exceptions
@@ -97,51 +116,8 @@ class FirewallD(DbusServiceObject):
         log.debug1("stop()")
         return self.fw.stop()
 
-    # lockdown functions
-
-    @dbus_handle_exceptions
     def accessCheck(self, sender):
-        if self.fw.policies.query_lockdown():
-            if sender is None:
-                log.error("Lockdown not possible, sender not set.")
-                return
-            bus = dbus.SystemBus()
-            context = context_of_sender(bus, sender)
-            if self.fw.policies.access_check("context", context):
-                return
-            uid = uid_of_sender(bus, sender)
-            if self.fw.policies.access_check("uid", uid):
-                return
-            user = user_of_uid(uid)
-            if self.fw.policies.access_check("user", user):
-                return
-            command = command_of_sender(bus, sender)
-            if self.fw.policies.access_check("command", command):
-                return
-            raise FirewallError(errors.ACCESS_DENIED, "lockdown is enabled")
-
-    # timeout functions
-
-    @dbus_handle_exceptions
-    def addTimeout(self, zone, x, tag):
-        if zone not in self._timeouts:
-            self._timeouts[zone] = { }
-        self._timeouts[zone][x] = tag
-
-    @dbus_handle_exceptions
-    def removeTimeout(self, zone, x):
-        if zone in self._timeouts and x in self._timeouts[zone]:
-            GLib.source_remove(self._timeouts[zone][x])
-            del self._timeouts[zone][x]
-
-    @dbus_handle_exceptions
-    def cleanup_timeouts(self):
-        # cleanup timeouts
-        for zone in self._timeouts:
-            for x in self._timeouts[zone]:
-                GLib.source_remove(self._timeouts[zone][x])
-            self._timeouts[zone].clear()
-        self._timeouts.clear()
+        pass
 
     # property handling
 
@@ -150,8 +126,13 @@ class FirewallD(DbusServiceObject):
         if prop == "version":
             return dbus.String(config.VERSION)
         elif prop == "interface_version":
-            return dbus.String("%d.%d" % (config.dbus.DBUS_INTERFACE_VERSION,
-                                          config.dbus.DBUS_INTERFACE_REVISION))
+            return dbus.String(
+                "%d.%d"
+                % (
+                    config.dbus.DBUS_INTERFACE_VERSION,
+                    config.dbus.DBUS_INTERFACE_REVISION,
+                )
+            )
         elif prop == "state":
             return dbus.String(self.fw.get_state())
 
@@ -165,7 +146,7 @@ class FirewallD(DbusServiceObject):
             return dbus.Boolean(self.fw.is_ipv_enabled("ipv6"))
 
         elif prop == "IPv6_rpfilter":
-            return dbus.Boolean(self.fw.ipv6_rpfilter_enabled)
+            return dbus.Boolean(False if self.fw._ipv6_rpfilter == "no" else True)
 
         elif prop == "IPv6ICMPTypes":
             return dbus.Array(self.fw.ipv6_supported_icmp_types, "s")
@@ -191,12 +172,12 @@ class FirewallD(DbusServiceObject):
         else:
             raise dbus.exceptions.DBusException(
                 "org.freedesktop.DBus.Error.InvalidArgs: "
-                "Property '%s' does not exist" % prop)
+                "Property '%s' does not exist" % prop
+            )
 
-    @dbus_service_method(dbus.PROPERTIES_IFACE, in_signature='ss',
-                         out_signature='v')
+    @dbus_service_method(dbus.PROPERTIES_IFACE, in_signature="ss", out_signature="v")
     @dbus_handle_exceptions
-    def Get(self, interface_name, property_name, sender=None): # pylint: disable=W0613
+    def Get(self, interface_name, property_name, sender=None):  # pylint: disable=W0613
         # get a property
         interface_name = dbus_to_python(interface_name, str)
         property_name = dbus_to_python(property_name, str)
@@ -204,120 +185,159 @@ class FirewallD(DbusServiceObject):
 
         if interface_name == config.dbus.DBUS_INTERFACE:
             return self._get_property(property_name)
-        elif interface_name in [ config.dbus.DBUS_INTERFACE_ZONE,
-                                 config.dbus.DBUS_INTERFACE_DIRECT,
-                                 config.dbus.DBUS_INTERFACE_POLICIES,
-                                 config.dbus.DBUS_INTERFACE_IPSET ]:
+        elif interface_name in [
+            config.dbus.DBUS_INTERFACE_ZONE,
+            config.dbus.DBUS_INTERFACE_DIRECT,
+            config.dbus.DBUS_INTERFACE_POLICIES,
+            config.dbus.DBUS_INTERFACE_IPSET,
+        ]:
             raise dbus.exceptions.DBusException(
                 "org.freedesktop.DBus.Error.InvalidArgs: "
-                "Property '%s' does not exist" % property_name)
+                "Property '%s' does not exist" % property_name
+            )
         else:
             raise dbus.exceptions.DBusException(
                 "org.freedesktop.DBus.Error.UnknownInterface: "
-                "Interface '%s' does not exist" % interface_name)
+                "Interface '%s' does not exist" % interface_name
+            )
 
-    @dbus_service_method(dbus.PROPERTIES_IFACE, in_signature='s',
-                         out_signature='a{sv}')
+    @dbus_service_method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
     @dbus_handle_exceptions
-    def GetAll(self, interface_name, sender=None): # pylint: disable=W0613
+    def GetAll(self, interface_name, sender=None):  # pylint: disable=W0613
         interface_name = dbus_to_python(interface_name, str)
         log.debug1("GetAll('%s')", interface_name)
 
-        ret = { }
+        ret = {}
         if interface_name == config.dbus.DBUS_INTERFACE:
-            for x in [ "version", "interface_version", "state",
-                       "IPv4", "IPv6", "IPv6_rpfilter", "BRIDGE",
-                       "IPSet", "IPSetTypes", "nf_conntrack_helper_setting",
-                       "nf_conntrack_helpers", "nf_nat_helpers",
-                       "IPv4ICMPTypes", "IPv6ICMPTypes" ]:
+            for x in [
+                "version",
+                "interface_version",
+                "state",
+                "IPv4",
+                "IPv6",
+                "IPv6_rpfilter",
+                "BRIDGE",
+                "IPSet",
+                "IPSetTypes",
+                "nf_conntrack_helper_setting",
+                "nf_conntrack_helpers",
+                "nf_nat_helpers",
+                "IPv4ICMPTypes",
+                "IPv6ICMPTypes",
+            ]:
                 ret[x] = self._get_property(x)
-        elif interface_name in [ config.dbus.DBUS_INTERFACE_ZONE,
-                                 config.dbus.DBUS_INTERFACE_DIRECT,
-                                 config.dbus.DBUS_INTERFACE_POLICIES,
-                                 config.dbus.DBUS_INTERFACE_IPSET ]:
+        elif interface_name in [
+            config.dbus.DBUS_INTERFACE_ZONE,
+            config.dbus.DBUS_INTERFACE_DIRECT,
+            config.dbus.DBUS_INTERFACE_POLICIES,
+            config.dbus.DBUS_INTERFACE_IPSET,
+        ]:
             pass
         else:
             raise dbus.exceptions.DBusException(
                 "org.freedesktop.DBus.Error.UnknownInterface: "
-                "Interface '%s' does not exist" % interface_name)
+                "Interface '%s' does not exist" % interface_name
+            )
 
         return dbus.Dictionary(ret, signature="sv")
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(dbus.PROPERTIES_IFACE, in_signature='ssv')
+    @dbus_service_method(dbus.PROPERTIES_IFACE, in_signature="ssv")
     @dbus_handle_exceptions
     def Set(self, interface_name, property_name, new_value, sender=None):
         interface_name = dbus_to_python(interface_name, str)
         property_name = dbus_to_python(property_name, str)
         new_value = dbus_to_python(new_value)
-        log.debug1("Set('%s', '%s', '%s')", interface_name, property_name,
-                   new_value)
+        log.debug1("Set('%s', '%s', '%s')", interface_name, property_name, new_value)
         self.accessCheck(sender)
 
         if interface_name == config.dbus.DBUS_INTERFACE:
-            if property_name in [ "version", "interface_version", "state",
-                                  "IPv4", "IPv6", "IPv6_rpfilter", "BRIDGE",
-                                  "IPSet", "IPSetTypes",
-                                  "nf_conntrack_helper_setting",
-                                  "nf_conntrack_helpers", "nf_nat_helpers",
-                                  "IPv4ICMPTypes", "IPv6ICMPTypes" ]:
+            if property_name in [
+                "version",
+                "interface_version",
+                "state",
+                "IPv4",
+                "IPv6",
+                "IPv6_rpfilter",
+                "BRIDGE",
+                "IPSet",
+                "IPSetTypes",
+                "nf_conntrack_helper_setting",
+                "nf_conntrack_helpers",
+                "nf_nat_helpers",
+                "IPv4ICMPTypes",
+                "IPv6ICMPTypes",
+            ]:
                 raise dbus.exceptions.DBusException(
                     "org.freedesktop.DBus.Error.PropertyReadOnly: "
-                    "Property '%s' is read-only" % property_name)
+                    "Property '%s' is read-only" % property_name
+                )
             else:
                 raise dbus.exceptions.DBusException(
                     "org.freedesktop.DBus.Error.InvalidArgs: "
-                    "Property '%s' does not exist" % property_name)
-        elif interface_name in [ config.dbus.DBUS_INTERFACE_ZONE,
-                                 config.dbus.DBUS_INTERFACE_DIRECT,
-                                 config.dbus.DBUS_INTERFACE_POLICIES,
-                                 config.dbus.DBUS_INTERFACE_IPSET ]:
+                    "Property '%s' does not exist" % property_name
+                )
+        elif interface_name in [
+            config.dbus.DBUS_INTERFACE_ZONE,
+            config.dbus.DBUS_INTERFACE_DIRECT,
+            config.dbus.DBUS_INTERFACE_POLICIES,
+            config.dbus.DBUS_INTERFACE_IPSET,
+        ]:
             raise dbus.exceptions.DBusException(
                 "org.freedesktop.DBus.Error.InvalidArgs: "
-                "Property '%s' does not exist" % property_name)
+                "Property '%s' does not exist" % property_name
+            )
         else:
             raise dbus.exceptions.DBusException(
                 "org.freedesktop.DBus.Error.UnknownInterface: "
-                "Interface '%s' does not exist" % interface_name)
+                "Interface '%s' does not exist" % interface_name
+            )
 
-    @dbus.service.signal(dbus.PROPERTIES_IFACE, signature='sa{sv}as')
-    def PropertiesChanged(self, interface_name, changed_properties,
-                          invalidated_properties):
+    @dbus_service_signal(dbus.PROPERTIES_IFACE, signature="sa{sv}as")
+    def PropertiesChanged(
+        self, interface_name, changed_properties, invalidated_properties
+    ):
         interface_name = dbus_to_python(interface_name, str)
         changed_properties = dbus_to_python(changed_properties)
         invalidated_properties = dbus_to_python(invalidated_properties)
-        log.debug1("PropertiesChanged('%s', '%s', '%s')",
-                   interface_name, changed_properties, invalidated_properties)
+        log.debug1(
+            "PropertiesChanged('%s', '%s', '%s')",
+            interface_name,
+            changed_properties,
+            invalidated_properties,
+        )
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(dbus.INTROSPECTABLE_IFACE, out_signature='s')
+    @dbus_service_method(dbus.INTROSPECTABLE_IFACE, out_signature="s")
     @dbus_handle_exceptions
-    def Introspect(self, sender=None): # pylint: disable=W0613
+    def Introspect(self, sender=None):  # pylint: disable=W0613
         log.debug2("Introspect()")
 
-        data = super(FirewallD, self).Introspect(self.path,
-                                                 self.busname.get_bus())
+        data = super(FirewallD, self).Introspect(self.path, self.busname.get_bus())
 
-        data = dbus_introspection_add_properties(self, data,
-                                                 config.dbus.DBUS_INTERFACE)
+        data = dbus_introspection_add_properties(self, data, config.dbus.DBUS_INTERFACE)
 
-        for interface in [config.dbus.DBUS_INTERFACE_DIRECT]:
-            data = dbus_introspection_add_deprecated(self, data,
-                                                     interface,
-                                                     dbus_service_method_deprecated().deprecated,
-                                                     dbus_service_signal_deprecated().deprecated)
+        for interface in [
+            config.dbus.DBUS_INTERFACE_DIRECT,
+            config.dbus.DBUS_INTERFACE_POLICIES,
+        ]:
+            data = dbus_introspection_add_deprecated(
+                self,
+                data,
+                interface,
+                dbus_service_method_deprecated.deprecated,
+                dbus_service_signal_deprecated.deprecated,
+            )
 
         return data
 
     # reload
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     @dbus_handle_exceptions
-    def reload(self, sender=None): # pylint: disable=W0613
-        """Reload the firewall rules.
-        """
+    def reload(self, sender=None):  # pylint: disable=W0613
+        """Reload the firewall rules."""
         log.debug1("reload()")
 
         self.fw.reload()
@@ -327,10 +347,9 @@ class FirewallD(DbusServiceObject):
     # complete_reload
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     @dbus_handle_exceptions
-    def completeReload(self, sender=None): # pylint: disable=W0613
+    def completeReload(self, sender=None):  # pylint: disable=W0613
         """Completely reload the firewall.
 
         Completely reload the firewall: Stops firewall, unloads modules and
@@ -342,14 +361,13 @@ class FirewallD(DbusServiceObject):
         self.config.reload()
         self.Reloaded()
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE)
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE)
     @dbus_handle_exceptions
     def Reloaded(self):
         log.debug1("Reloaded()")
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                             out_signature= '')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     def resetToDefaults(self, sender=None):
         """reset to firewall's builtin defaults.
         Reloads firewalld to apply changes properly
@@ -359,32 +377,30 @@ class FirewallD(DbusServiceObject):
         self.reload()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     @dbus_handle_exceptions
-    def checkPermanentConfig(self, sender=None): # pylint: disable=W0613
-        """Check permanent configuration
-        """
+    def checkPermanentConfig(self, sender=None):  # pylint: disable=W0613
+        """Check permanent configuration"""
         log.debug1("checkPermanentConfig()")
         check_on_disk_config(self.fw)
 
     # runtime to permanent
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     @dbus_handle_exceptions
-    def runtimeToPermanent(self, sender=None): # pylint: disable=W0613
-        """Make runtime configuration permanent
-        """
+    def runtimeToPermanent(self, sender=None):  # pylint: disable=W0613
+        """Make runtime configuration permanent"""
         log.debug1("copyRuntimeToPermanent()")
 
         if self.fw._state == "FAILED":
-            raise FirewallError(errors.RUNNING_BUT_FAILED,
-                    "Saving runtime to permanent is not allowed while "
-                    "firewalld is in FAILED state. The permanent "
-                    "configuration must be fixed and then firewalld "
-                    "restarted. Try `firewall-offline-cmd --check-config`.")
+            raise FirewallError(
+                errors.RUNNING_BUT_FAILED,
+                "Saving runtime to permanent is not allowed while "
+                "firewalld is in FAILED state. The permanent "
+                "configuration must be fixed and then firewalld "
+                "restarted. Try `firewall-offline-cmd --check-config`.",
+            )
 
         error = False
 
@@ -396,11 +412,11 @@ class FirewallD(DbusServiceObject):
 
         config_names = self.config.getServiceNames()
         for name in self.fw.service.get_services():
-            conf = self.getServiceSettings(name)
+            conf = self.getServiceSettings2(name)
             try:
                 if name in config_names:
                     conf_obj = self.config.getServiceByName(name)
-                    if conf_obj.getSettings() != conf:
+                    if conf_obj.getSettings2() != conf:
                         log.debug1("Copying service '%s' settings" % name)
                         conf_obj.update(conf)
                     else:
@@ -410,8 +426,8 @@ class FirewallD(DbusServiceObject):
                     self.config.addService(name, conf)
             except Exception as e:
                 log.warning(
-                    "Runtime To Permanent failed on service '%s': %s" % \
-                    (name, e))
+                    "Runtime To Permanent failed on service '%s': %s" % (name, e)
+                )
                 error = True
 
         # icmptypes
@@ -432,8 +448,8 @@ class FirewallD(DbusServiceObject):
                     self.config.addIcmpType(name, conf)
             except Exception as e:
                 log.warning(
-                    "Runtime To Permanent failed on icmptype '%s': %s" % \
-                    (name, e))
+                    "Runtime To Permanent failed on icmptype '%s': %s" % (name, e)
+                )
                 error = True
 
         # ipsets
@@ -453,9 +469,7 @@ class FirewallD(DbusServiceObject):
                     log.debug1("Creating ipset '%s'" % name)
                     self.config.addIPSet(name, conf)
             except Exception as e:
-                log.warning(
-                    "Runtime To Permanent failed on ipset '%s': %s" % \
-                    (name, e))
+                log.warning("Runtime To Permanent failed on ipset '%s': %s" % (name, e))
                 error = True
 
         # zones
@@ -463,25 +477,24 @@ class FirewallD(DbusServiceObject):
         config_names = self.config.getZoneNames()
         for name in self.fw.zone.get_zones():
             conf = self.getZoneSettings2(name)
-            settings = FirewallClientZoneSettings(conf)
-            changed = False
+            settings = FirewallClientZoneSettings(copy.deepcopy(conf))
             for interface in settings.getInterfaces():
                 if interface in self.fw._nm_assigned_interfaces:
-                    log.debug1("Zone '%s': interface binding for '%s' has been added by NM, ignoring." % (name, interface))
+                    log.debug1(
+                        "Zone '%s': interface binding for '%s' has been added by NM, ignoring."
+                        % (name, interface)
+                    )
                     settings.removeInterface(interface)
-                    changed = True
             # For the remaining interfaces, attempt to let NM manage them
             for interface in settings.getInterfaces():
                 try:
                     connection = nm_get_connection_of_interface(interface)
                     if connection and nm_set_zone_of_connection(name, connection):
                         settings.removeInterface(interface)
-                        changed = True
                 except Exception:
                     pass
 
-            if changed:
-                conf = settings.getSettingsDict()
+            conf = settings.getSettingsDict()
             # For the remaining try to update the ifcfg files
             for interface in settings.getInterfaces():
                 ifcfg_set_zone_of_interface(name, interface)
@@ -494,16 +507,20 @@ class FirewallD(DbusServiceObject):
                     log.debug1("Creating zone '%s'" % name)
                     self.config.addZone2(name, conf)
             except Exception as e:
-                log.warning(
-                    "Runtime To Permanent failed on zone '%s': %s" % \
-                    (name, e))
+                log.warning("Runtime To Permanent failed on zone '%s': %s" % (name, e))
                 error = True
 
         # policies
 
         config_names = self.config.getPolicyNames()
         for name in self.fw.policy.get_policies_not_derived_from_zone():
-            conf = self.getPolicySettings(name)
+            # The dbus API only returns keys that have non-empty config. The
+            # FirewallClientPolicySettings().getSettingsDict() always returns
+            # all keys even if they have "empty" values. Without this, config
+            # that was emptied at runtime won't be emptied in permanent config.
+            conf = FirewallClientPolicySettings(
+                self.getPolicySettings(name)
+            ).getSettingsDict()
             try:
                 if name in config_names:
                     conf_obj = self.config.getPolicyByName(name)
@@ -513,8 +530,8 @@ class FirewallD(DbusServiceObject):
                     self.config.addPolicy(name, conf)
             except Exception as e:
                 log.warning(
-                    "Runtime To Permanent failed on policy '%s': %s" % \
-                    (name, e))
+                    "Runtime To Permanent failed on policy '%s': %s" % (name, e)
+                )
                 error = True
 
         # helpers
@@ -535,16 +552,18 @@ class FirewallD(DbusServiceObject):
                     self.config.addHelper(name, conf)
             except Exception as e:
                 log.warning(
-                    "Runtime To Permanent failed on helper '%s': %s" % \
-                    (name, e))
+                    "Runtime To Permanent failed on helper '%s': %s" % (name, e)
+                )
                 error = True
 
         # direct
 
         # rt_config = self.fw.direct.get_config()
-        conf = ( self.fw.direct.get_all_chains(),
-                 self.fw.direct.get_all_rules(),
-                 self.fw.direct.get_all_passthroughs() )
+        conf = (
+            self.fw.direct.get_all_chains(),
+            self.fw.direct.get_all_rules(),
+            self.fw.direct.get_all_passthroughs(),
+        )
         try:
             if self.config.getSettings() != conf:
                 log.debug1("Copying direct configuration")
@@ -552,23 +571,7 @@ class FirewallD(DbusServiceObject):
             else:
                 log.debug1("Direct configuration is identical, ignoring.")
         except Exception as e:
-            log.warning(
-                "Runtime To Permanent failed on direct configuration: %s" % e)
-            error = True
-
-        # policies
-
-        conf = self.fw.policies.lockdown_whitelist.export_config()
-        try:
-            if self.config.getSettings() != conf:
-                log.debug1("Copying policies configuration")
-                self.config.setLockdownWhitelist(conf)
-            else:
-                log.debug1("Policies configuration is identical, ignoring.")
-        except Exception as e:
-            log.warning(
-                "Runtime To Permanent failed on policies configuration: %s" % \
-                e)
+            log.warning("Runtime To Permanent failed on direct configuration: %s" % e)
             error = True
 
         if error:
@@ -581,303 +584,295 @@ class FirewallD(DbusServiceObject):
     # lockdown
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="",
+        out_signature="",
+        is_deprecated=True,
+    )
     def enableLockdown(self, sender=None):
-        """Enable lockdown policies
-        """
-        log.debug1("policies.enableLockdown()")
-        self.accessCheck(sender)
-        self.fw.policies.enable_lockdown()
-        self.LockdownEnabled()
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="",
+        out_signature="",
+        is_deprecated=True,
+    )
     def disableLockdown(self, sender=None):
-        """Disable lockdown policies
-        """
-        log.debug1("policies.disableLockdown()")
-        self.accessCheck(sender)
-        self.fw.policies.disable_lockdown()
-        self.LockdownDisabled()
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='',
-                         out_signature='b')
-    @dbus_handle_exceptions
-    def queryLockdown(self, sender=None): # pylint: disable=W0613
-        """Returns True if lockdown is enabled
-        """
-        log.debug1("policies.queryLockdown()")
-        # no access check here
-        return self.fw.policies.query_lockdown()
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="",
+        out_signature="b",
+        is_deprecated=True,
+    )
+    def queryLockdown(self, sender=None):  # pylint: disable=W0613
+        return False
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="",
+        is_deprecated=True,
+    )
     def LockdownEnabled(self):
-        log.debug1("LockdownEnabled()")
+        pass
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="",
+        is_deprecated=True,
+    )
     def LockdownDisabled(self):
-        log.debug1("LockdownDisabled()")
+        pass
 
     # lockdown whitelist
 
     # command
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="",
+        is_deprecated=True,
+    )
     def addLockdownWhitelistCommand(self, command, sender=None):
-        """Add lockdown command
-        """
-        command = dbus_to_python(command, str)
-        log.debug1("policies.addLockdownWhitelistCommand('%s')" % command)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.add_command(command)
-        self.LockdownWhitelistCommandAdded(command)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="",
+        is_deprecated=True,
+    )
     def removeLockdownWhitelistCommand(self, command, sender=None):
-        """Remove lockdown command
-        """
-        command = dbus_to_python(command, str)
-        log.debug1("policies.removeLockdownWhitelistCommand('%s')" % command)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.remove_command(command)
-        self.LockdownWhitelistCommandRemoved(command)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='b')
-    @dbus_handle_exceptions
-    def queryLockdownWhitelistCommand(self, command, sender=None): # pylint: disable=W0613
-        """Query lockdown command
-        """
-        command = dbus_to_python(command, str)
-        log.debug1("policies.queryLockdownWhitelistCommand('%s')" % command)
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.has_command(command)
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="b",
+        is_deprecated=True,
+    )
+    def queryLockdownWhitelistCommand(
+        self, command, sender=None
+    ):  # pylint: disable=W0613
+        return False
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='',
-                         out_signature='as')
-    @dbus_handle_exceptions
-    def getLockdownWhitelistCommands(self, sender=None): # pylint: disable=W0613
-        """Add lockdown command
-        """
-        log.debug1("policies.getLockdownWhitelistCommands()")
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.get_commands()
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="",
+        out_signature="as",
+        is_deprecated=True,
+    )
+    def getLockdownWhitelistCommands(self, sender=None):  # pylint: disable=W0613
+        return []
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='s')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="s",
+        is_deprecated=True,
+    )
     def LockdownWhitelistCommandAdded(self, command):
-        log.debug1("LockdownWhitelistCommandAdded('%s')" % command)
+        pass
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='s')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="s",
+        is_deprecated=True,
+    )
     def LockdownWhitelistCommandRemoved(self, command):
-        log.debug1("LockdownWhitelistCommandRemoved('%s')" % command)
+        pass
 
     # uid
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='i',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="i",
+        out_signature="",
+        is_deprecated=True,
+    )
     def addLockdownWhitelistUid(self, uid, sender=None):
-        """Add lockdown uid
-        """
-        uid = dbus_to_python(uid, int)
-        log.debug1("policies.addLockdownWhitelistUid('%s')" % uid)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.add_uid(uid)
-        self.LockdownWhitelistUidAdded(uid)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='i',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="i",
+        out_signature="",
+        is_deprecated=True,
+    )
     def removeLockdownWhitelistUid(self, uid, sender=None):
-        """Remove lockdown uid
-        """
-        uid = dbus_to_python(uid, int)
-        log.debug1("policies.removeLockdownWhitelistUid('%s')" % uid)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.remove_uid(uid)
-        self.LockdownWhitelistUidRemoved(uid)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='i',
-                         out_signature='b')
-    @dbus_handle_exceptions
-    def queryLockdownWhitelistUid(self, uid, sender=None): # pylint: disable=W0613
-        """Query lockdown uid
-        """
-        uid = dbus_to_python(uid, int)
-        log.debug1("policies.queryLockdownWhitelistUid('%s')" % uid)
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.has_uid(uid)
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="i",
+        out_signature="b",
+        is_deprecated=True,
+    )
+    def queryLockdownWhitelistUid(self, uid, sender=None):  # pylint: disable=W0613
+        return False
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='',
-                         out_signature='ai')
-    @dbus_handle_exceptions
-    def getLockdownWhitelistUids(self, sender=None): # pylint: disable=W0613
-        """Add lockdown uid
-        """
-        log.debug1("policies.getLockdownWhitelistUids()")
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.get_uids()
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="",
+        out_signature="ai",
+        is_deprecated=True,
+    )
+    def getLockdownWhitelistUids(self, sender=None):  # pylint: disable=W0613
+        return []
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='i')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="i",
+        is_deprecated=True,
+    )
     def LockdownWhitelistUidAdded(self, uid):
-        log.debug1("LockdownWhitelistUidAdded(%d)" % uid)
+        pass
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='i')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="i",
+        is_deprecated=True,
+    )
     def LockdownWhitelistUidRemoved(self, uid):
-        log.debug1("LockdownWhitelistUidRemoved(%d)" % uid)
+        pass
 
     # user
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="",
+        is_deprecated=True,
+    )
     def addLockdownWhitelistUser(self, user, sender=None):
-        """Add lockdown user
-        """
-        user = dbus_to_python(user, str)
-        log.debug1("policies.addLockdownWhitelistUser('%s')" % user)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.add_user(user)
-        self.LockdownWhitelistUserAdded(user)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="",
+        is_deprecated=True,
+    )
     def removeLockdownWhitelistUser(self, user, sender=None):
-        """Remove lockdown user
-        """
-        user = dbus_to_python(user, str)
-        log.debug1("policies.removeLockdownWhitelistUser('%s')" % user)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.remove_user(user)
-        self.LockdownWhitelistUserRemoved(user)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='b')
-    @dbus_handle_exceptions
-    def queryLockdownWhitelistUser(self, user, sender=None): # pylint: disable=W0613
-        """Query lockdown user
-        """
-        user = dbus_to_python(user, str)
-        log.debug1("policies.queryLockdownWhitelistUser('%s')" % user)
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.has_user(user)
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="b",
+        is_deprecated=True,
+    )
+    def queryLockdownWhitelistUser(self, user, sender=None):  # pylint: disable=W0613
+        return False
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='',
-                         out_signature='as')
-    @dbus_handle_exceptions
-    def getLockdownWhitelistUsers(self, sender=None): # pylint: disable=W0613
-        """Add lockdown user
-        """
-        log.debug1("policies.getLockdownWhitelistUsers()")
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.get_users()
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="",
+        out_signature="as",
+        is_deprecated=True,
+    )
+    def getLockdownWhitelistUsers(self, sender=None):  # pylint: disable=W0613
+        return []
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='s')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="s",
+        is_deprecated=True,
+    )
     def LockdownWhitelistUserAdded(self, user):
-        log.debug1("LockdownWhitelistUserAdded('%s')" % user)
+        pass
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='s')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="s",
+        is_deprecated=True,
+    )
     def LockdownWhitelistUserRemoved(self, user):
-        log.debug1("LockdownWhitelistUserRemoved('%s')" % user)
+        pass
 
     # context
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="",
+        is_deprecated=True,
+    )
     def addLockdownWhitelistContext(self, context, sender=None):
-        """Add lockdown context
-        """
-        context = dbus_to_python(context, str)
-        log.debug1("policies.addLockdownWhitelistContext('%s')" % context)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.add_context(context)
-        self.LockdownWhitelistContextAdded(context)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='')
-    @dbus_handle_exceptions
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="",
+        is_deprecated=True,
+    )
     def removeLockdownWhitelistContext(self, context, sender=None):
-        """Remove lockdown context
-        """
-        context = dbus_to_python(context, str)
-        log.debug1("policies.removeLockdownWhitelistContext('%s')" % context)
-        self.accessCheck(sender)
-        self.fw.policies.lockdown_whitelist.remove_context(context)
-        self.LockdownWhitelistContextRemoved(context)
+        pass
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='s',
-                         out_signature='b')
-    @dbus_handle_exceptions
-    def queryLockdownWhitelistContext(self, context, sender=None): # pylint: disable=W0613
-        """Query lockdown context
-        """
-        context = dbus_to_python(context, str)
-        log.debug1("policies.queryLockdownWhitelistContext('%s')" % context)
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.has_context(context)
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="s",
+        out_signature="b",
+        is_deprecated=True,
+    )
+    def queryLockdownWhitelistContext(
+        self, context, sender=None
+    ):  # pylint: disable=W0613
+        return False
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_POLICIES_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICIES, in_signature='',
-                         out_signature='as')
-    @dbus_handle_exceptions
-    def getLockdownWhitelistContexts(self, sender=None): # pylint: disable=W0613
-        """Add lockdown context
-        """
-        log.debug1("policies.getLockdownWhitelistContexts()")
-        # no access check here
-        return self.fw.policies.lockdown_whitelist.get_contexts()
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        in_signature="",
+        out_signature="as",
+        is_deprecated=True,
+    )
+    def getLockdownWhitelistContexts(self, sender=None):  # pylint: disable=W0613
+        return []
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='s')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="s",
+        is_deprecated=True,
+    )
     def LockdownWhitelistContextAdded(self, context):
-        log.debug1("LockdownWhitelistContextAdded('%s')" % context)
+        pass
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICIES, signature='s')
-    @dbus_handle_exceptions
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_POLICIES,
+        signature="s",
+        is_deprecated=True,
+    )
     def LockdownWhitelistContextRemoved(self, context):
-        log.debug1("LockdownWhitelistContextRemoved('%s')" % context)
+        pass
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     # PANIC
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     @dbus_handle_exceptions
     def enablePanicMode(self, sender=None):
         """Enable panic mode.
@@ -890,8 +885,7 @@ class FirewallD(DbusServiceObject):
         self.PanicModeEnabled()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     @dbus_handle_exceptions
     def disablePanicMode(self, sender=None):
         """Disable panic mode.
@@ -905,20 +899,19 @@ class FirewallD(DbusServiceObject):
         self.PanicModeDisabled()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='b')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="b")
     @dbus_handle_exceptions
-    def queryPanicMode(self, sender=None): # pylint: disable=W0613
+    def queryPanicMode(self, sender=None):  # pylint: disable=W0613
         # returns True if in panic mode
         log.debug1("queryPanicMode()")
         return self.fw.query_panic_mode()
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE, signature='')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE, signature="")
     @dbus_handle_exceptions
     def PanicModeEnabled(self):
         log.debug1("PanicModeEnabled()")
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE, signature='')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE, signature="")
     @dbus_handle_exceptions
     def PanicModeDisabled(self):
         log.debug1("PanicModeDisabled()")
@@ -928,68 +921,96 @@ class FirewallD(DbusServiceObject):
     # list functions
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature="(sssbsasa(ss)asba(ssss)asasasasa(ss)b)")
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE,
+        in_signature="s",
+        out_signature="(sssbsasa(ss)asba(ssss)asasasasa(ss)b)",
+    )
     @dbus_handle_exceptions
-    def getZoneSettings(self, zone, sender=None): # pylint: disable=W0613
+    def getZoneSettings(self, zone, sender=None):  # pylint: disable=W0613
         # returns zone settings for zone
         zone = dbus_to_python(zone, str)
         log.debug1("getZoneSettings(%s)", zone)
         return self.fw.zone.get_config_with_settings(zone)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature="a{sv}")
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="a{sv}"
+    )
     @dbus_handle_exceptions
     def getZoneSettings2(self, zone, sender=None):
         zone = dbus_to_python(zone, str)
         log.debug1("getZoneSettings2(%s)", zone)
         return self.fw.zone.get_config_with_settings_dict(zone)
 
-    @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sa{sv}')
+    @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
+    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature="sa{sv}")
     @dbus_handle_exceptions
     def setZoneSettings2(self, zone, settings, sender=None):
         zone = dbus_to_python(zone, str)
         log.debug1("setZoneSettings2(%s)", zone)
         self.accessCheck(sender)
-        self.fw.zone.set_config_with_settings_dict(zone, dbus_to_python(settings), sender)
+        self.fw.zone.set_config_with_settings_dict(
+            zone, dbus_to_python(settings), sender
+        )
         self.ZoneUpdated(zone, settings)
+        if "timeout" in settings and settings["timeout"] > 0:
+            GLib.timeout_add_seconds(
+                settings["timeout"],
+                self.ZoneUpdatedCurrentSettings,
+                zone,
+            )
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='sa{sv}')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="sa{sv}")
     @dbus_handle_exceptions
     def ZoneUpdated(self, zone, settings):
         log.debug1("zone.ZoneUpdated('%s', '%s')" % (zone, settings))
 
+    def ZoneUpdatedCurrentSettings(self, zone):
+        self.ZoneUpdated(zone, self.fw.zone.get_config_with_settings_dict(zone))
+
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICY, in_signature='s',
-                         out_signature="a{sv}")
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICY, in_signature="s", out_signature="a{sv}"
+    )
     @dbus_handle_exceptions
     def getPolicySettings(self, policy, sender=None):
         policy = dbus_to_python(policy, str)
         log.debug1("policy.getPolicySettings(%s)", policy)
         return self.fw.policy.get_config_with_settings_dict(policy)
 
-    @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICY, in_signature='sa{sv}')
+    @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
+    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICY, in_signature="sa{sv}")
     @dbus_handle_exceptions
     def setPolicySettings(self, policy, settings, sender=None):
         policy = dbus_to_python(policy, str)
         log.debug1("policy.setPolicySettings(%s)", policy)
         self.accessCheck(sender)
-        self.fw.policy.set_config_with_settings_dict(policy, dbus_to_python(settings), sender)
+        self.fw.policy.set_config_with_settings_dict(
+            policy, dbus_to_python(settings), sender
+        )
         self.PolicyUpdated(policy, settings)
+        if "timeout" in settings and settings["timeout"] > 0:
+            GLib.timeout_add_seconds(
+                settings["timeout"],
+                self.PolicyUpdatedCurrentSettings,
+                policy,
+            )
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_POLICY, signature='sa{sv}')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_POLICY, signature="sa{sv}")
     @dbus_handle_exceptions
     def PolicyUpdated(self, policy, settings):
         log.debug1("policy.PolicyUpdated('%s', '%s')" % (policy, settings))
 
+    def PolicyUpdatedCurrentSettings(self, policy):
+        self.PolicyUpdated(policy, self.fw.policy.get_config_with_settings_dict(policy))
+
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE, in_signature="", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def listServices(self, sender=None): # pylint: disable=W0613
+    def listServices(self, sender=None):  # pylint: disable=W0613
         # returns the list of services
         # TODO: should be renamed to getServices()
         # because is called by firewall-cmd --get-services
@@ -997,40 +1018,36 @@ class FirewallD(DbusServiceObject):
         return self.fw.service.get_services()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature='(sssa(ss)asa{ss}asa(ss))')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE,
+        in_signature="s",
+        out_signature="(sssa(ss)asa{ss}asa(ss))",
+    )
     @dbus_handle_exceptions
-    def getServiceSettings(self, service, sender=None): # pylint: disable=W0613
+    def getServiceSettings(self, service, sender=None):  # pylint: disable=W0613
         # returns service settings for service
         service = dbus_to_python(service, str)
         log.debug1("getServiceSettings(%s)", service)
         obj = self.fw.service.get_service(service)
-        conf_dict = obj.export_config_dict()
-        conf_list = []
-        for i in range(8): # tuple based dbus API has 8 elements
-            if obj.IMPORT_EXPORT_STRUCTURE[i][0] not in conf_dict:
-                # old API needs the empty elements as well. Grab it from the
-                # object otherwise we don't know the type.
-                conf_list.append(copy.deepcopy(getattr(obj, obj.IMPORT_EXPORT_STRUCTURE[i][0])))
-            else:
-                conf_list.append(conf_dict[obj.IMPORT_EXPORT_STRUCTURE[i][0]])
-        return tuple(conf_list)
+        return obj.export_config_tuple(length=8)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature='a{sv}')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE, in_signature="s", out_signature="a{sv}"
+    )
     @dbus_handle_exceptions
-    def getServiceSettings2(self, service, sender=None): # pylint: disable=W0613
+    def getServiceSettings2(self, service, sender=None):  # pylint: disable=W0613
         service = dbus_to_python(service, str)
         log.debug1("getServiceSettings2(%s)", service)
         obj = self.fw.service.get_service(service)
         return obj.export_config_dict()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE, in_signature="", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def listIcmpTypes(self, sender=None): # pylint: disable=W0613
+    def listIcmpTypes(self, sender=None):  # pylint: disable=W0613
         # returns the list of services
         # TODO: should be renamed to getIcmptypes()
         # because is called by firewall-cmd --get-icmptypes
@@ -1038,10 +1055,13 @@ class FirewallD(DbusServiceObject):
         return self.fw.icmptype.get_icmptypes()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature=IcmpType.DBUS_SIGNATURE)
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE,
+        in_signature="s",
+        out_signature=IcmpType.DBUS_SIGNATURE,
+    )
     @dbus_handle_exceptions
-    def getIcmpTypeSettings(self, icmptype, sender=None): # pylint: disable=W0613
+    def getIcmpTypeSettings(self, icmptype, sender=None):  # pylint: disable=W0613
         # returns icmptype settings for icmptype
         icmptype = dbus_to_python(icmptype, str)
         log.debug1("getIcmpTypeSettings(%s)", icmptype)
@@ -1052,17 +1072,15 @@ class FirewallD(DbusServiceObject):
     # LOG DENIED
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='s')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="s")
     @dbus_handle_exceptions
-    def getLogDenied(self, sender=None): # pylint: disable=W0613
+    def getLogDenied(self, sender=None):  # pylint: disable=W0613
         # returns the log denied value
         log.debug1("getLogDenied()")
         return self.fw.get_log_denied()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="s", out_signature="")
     @dbus_handle_exceptions
     def setLogDenied(self, value, sender=None):
         # set the log denied value
@@ -1076,7 +1094,7 @@ class FirewallD(DbusServiceObject):
         self.config.reload()
         self.Reloaded()
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE, signature='s')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE, signature="s")
     @dbus_handle_exceptions
     def LogDeniedChanged(self, value):
         log.debug1("LogDeniedChanged('%s')" % (value))
@@ -1086,10 +1104,9 @@ class FirewallD(DbusServiceObject):
     # AUTOMATIC HELPER ASSIGNMENT
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='s')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="s")
     @dbus_handle_exceptions
-    def getAutomaticHelpers(self, sender=None): # pylint: disable=W0613
+    def getAutomaticHelpers(self, sender=None):  # pylint: disable=W0613
         # returns the automatic helpers value
         log.debug1("getAutomaticHelpers()")
         # NOTE: This feature was removed and is now a noop. We retain the dbus
@@ -1097,8 +1114,7 @@ class FirewallD(DbusServiceObject):
         return "no"
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="s", out_signature="")
     @dbus_handle_exceptions
     def setAutomaticHelpers(self, value, sender=None):
         # set the automatic helpers value
@@ -1108,7 +1124,7 @@ class FirewallD(DbusServiceObject):
         # NOTE: This feature was removed and is now a noop. We retain the dbus
         # call to keep API.
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE, signature='s')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE, signature="s")
     @dbus_handle_exceptions
     def AutomaticHelpersChanged(self, value):
         log.debug1("AutomaticHelpersChanged('%s')" % (value))
@@ -1118,17 +1134,15 @@ class FirewallD(DbusServiceObject):
     # DEFAULT ZONE
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='s')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="s")
     @dbus_handle_exceptions
-    def getDefaultZone(self, sender=None): # pylint: disable=W0613
+    def getDefaultZone(self, sender=None):  # pylint: disable=W0613
         # returns the system default zone
         log.debug1("getDefaultZone()")
         return self.fw.get_default_zone()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="s", out_signature="")
     @dbus_handle_exceptions
     def setDefaultZone(self, zone, sender=None):
         # set the system default zone
@@ -1141,7 +1155,7 @@ class FirewallD(DbusServiceObject):
         self.config.reload()
         self.Reloaded()
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE, signature='s')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE, signature="s")
     @dbus_handle_exceptions
     def DefaultZoneChanged(self, zone):
         log.debug1("DefaultZoneChanged('%s')" % (zone))
@@ -1153,23 +1167,27 @@ class FirewallD(DbusServiceObject):
     # POLICIES
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICY, in_signature='',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICY, in_signature="", out_signature="as"
+    )
     @dbus_handle_exceptions
     def getPolicies(self, sender=None):
         log.debug1("policy.getPolicies()")
         return self.fw.policy.get_policies_not_derived_from_zone()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_POLICY, in_signature='',
-                         out_signature='a{sa{sas}}')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_POLICY, in_signature="", out_signature="a{sa{sas}}"
+    )
     @dbus_handle_exceptions
     def getActivePolicies(self, sender=None):
         log.debug1("policy.getActivePolicies()")
-        policies = { }
+        policies = {}
         for policy in self.fw.policy.get_active_policies_not_derived_from_zone():
-            policies[policy] = { }
-            policies[policy]["ingress_zones"] = self.fw.policy.list_ingress_zones(policy)
+            policies[policy] = {}
+            policies[policy]["ingress_zones"] = self.fw.policy.list_ingress_zones(
+                policy
+            )
             policies[policy]["egress_zones"] = self.fw.policy.list_egress_zones(policy)
         return policies
 
@@ -1181,38 +1199,37 @@ class FirewallD(DbusServiceObject):
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
     # TODO: shouldn't this be in DBUS_INTERFACE instead of DBUS_INTERFACE_ZONE ?
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getZones(self, sender=None): # pylint: disable=W0613
+    def getZones(self, sender=None):  # pylint: disable=W0613
         # returns the list of zones
         log.debug1("zone.getZones()")
         return self.fw.zone.get_zones()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='',
-                         out_signature='a{sa{sas}}')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="", out_signature="a{sa{sas}}"
+    )
     @dbus_handle_exceptions
-    def getActiveZones(self, sender=None): # pylint: disable=W0613
+    def getActiveZones(self, sender=None):  # pylint: disable=W0613
         # returns the list of active zones
         log.debug1("zone.getActiveZones()")
-        zones = { }
-        for zone in self.fw.zone.get_zones():
-            interfaces = self.fw.zone.list_interfaces(zone)
-            sources = self.fw.zone.list_sources(zone)
-            if len(interfaces) + len(sources) > 0:
-                zones[zone] = { }
-                if len(interfaces) > 0:
-                    zones[zone]["interfaces"] = interfaces
-                if len(sources) > 0:
-                    zones[zone]["sources"] = sources
+        zones = {}
+        for zone in self.fw.zone.get_active_zones():
+            zones[zone] = {
+                "interfaces": self.fw.zone.list_interfaces(zone),
+                "sources": self.fw.zone.list_sources(zone),
+            }
         return zones
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def getZoneOfInterface(self, interface, sender=None): # pylint: disable=W0613
+    def getZoneOfInterface(self, interface, sender=None):  # pylint: disable=W0613
         """Return the zone an interface belongs to.
 
         :Parameters:
@@ -1228,11 +1245,12 @@ class FirewallD(DbusServiceObject):
         return ""
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def getZoneOfSource(self, source, sender=None): # pylint: disable=W0613
-        #Return the zone an source belongs to.
+    def getZoneOfSource(self, source, sender=None):  # pylint: disable=W0613
+        # Return the zone an source belongs to.
         source = dbus_to_python(source, str)
         log.debug1("zone.getZoneOfSource('%s')" % source)
         zone = self.fw.zone.get_zone_of_source(source)
@@ -1241,10 +1259,11 @@ class FirewallD(DbusServiceObject):
         return ""
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def isImmutable(self, zone, sender=None): # pylint: disable=W0613
+    def isImmutable(self, zone, sender=None):  # pylint: disable=W0613
         # no immutable zones anymore
         return False
 
@@ -1253,8 +1272,9 @@ class FirewallD(DbusServiceObject):
     # INTERFACES
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def addInterface(self, zone, interface, sender=None):
         """Add an interface to a zone.
@@ -1270,8 +1290,9 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def changeZone(self, zone, interface, sender=None):
         """Change a zone an interface is part of.
@@ -1284,8 +1305,9 @@ class FirewallD(DbusServiceObject):
         return self.changeZoneOfInterface(zone, interface, sender)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def changeZoneOfInterface(self, zone, interface, sender=None):
         """Change a zone an interface is part of.
@@ -1301,8 +1323,9 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def removeInterface(self, zone, interface, sender=None):
         """Remove interface from a zone.
@@ -1318,10 +1341,11 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryInterface(self, zone, interface, sender=None): # pylint: disable=W0613
+    def queryInterface(self, zone, interface, sender=None):  # pylint: disable=W0613
         """Return true if an interface is in a zone.
         If zone is empty, use default zone.
         """
@@ -1331,10 +1355,11 @@ class FirewallD(DbusServiceObject):
         return self.fw.zone.query_interface(zone, interface)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getInterfaces(self, zone, sender=None): # pylint: disable=W0613
+    def getInterfaces(self, zone, sender=None):  # pylint: disable=W0613
         """Return the list of interfaces of a zone.
         If zone is empty, use default zone.
         """
@@ -1344,12 +1369,12 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getInterfaces('%s')" % (zone))
         return self.fw.zone.list_interfaces(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def InterfaceAdded(self, zone, interface):
         log.debug1("zone.InterfaceAdded('%s', '%s')" % (zone, interface))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def ZoneChanged(self, zone, interface):
         """
@@ -1357,14 +1382,13 @@ class FirewallD(DbusServiceObject):
         """
         log.debug1("zone.ZoneChanged('%s', '%s')" % (zone, interface))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def ZoneOfInterfaceChanged(self, zone, interface):
-        log.debug1("zone.ZoneOfInterfaceChanged('%s', '%s')" % (zone,
-                                                                interface))
+        log.debug1("zone.ZoneOfInterfaceChanged('%s', '%s')" % (zone, interface))
         self.ZoneChanged(zone, interface)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def InterfaceRemoved(self, zone, interface):
         log.debug1("zone.InterfaceRemoved('%s', '%s')" % (zone, interface))
@@ -1374,8 +1398,9 @@ class FirewallD(DbusServiceObject):
     # SOURCES
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def addSource(self, zone, source, sender=None):
         """Add a source to a zone.
@@ -1391,8 +1416,9 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def changeZoneOfSource(self, zone, source, sender=None):
         """Change a zone an source is part of.
@@ -1408,8 +1434,9 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def removeSource(self, zone, source, sender=None):
         """Remove source from a zone.
@@ -1425,10 +1452,11 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def querySource(self, zone, source, sender=None): # pylint: disable=W0613
+    def querySource(self, zone, source, sender=None):  # pylint: disable=W0613
         """Return true if an source is in a zone.
         If zone is empty, use default zone.
         """
@@ -1438,10 +1466,11 @@ class FirewallD(DbusServiceObject):
         return self.fw.zone.query_source(zone, source)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getSources(self, zone, sender=None): # pylint: disable=W0613
+    def getSources(self, zone, sender=None):  # pylint: disable=W0613
         """Return the list of sources of a zone.
         If zone is empty, use default zone.
         """
@@ -1451,17 +1480,17 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getSources('%s')" % (zone))
         return self.fw.zone.list_sources(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def SourceAdded(self, zone, source):
         log.debug1("zone.SourceAdded('%s', '%s')" % (zone, source))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def ZoneOfSourceChanged(self, zone, source):
         log.debug1("zone.ZoneOfSourceChanged('%s', '%s')" % (zone, source))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def SourceRemoved(self, zone, source):
         log.debug1("zone.SourceRemoved('%s', '%s')" % (zone, source))
@@ -1470,19 +1499,12 @@ class FirewallD(DbusServiceObject):
 
     # RICH RULES
 
-    @dbus_handle_exceptions
-    def disableTimedRichRule(self, zone, rule):
-        log.debug1("zone.disableTimedRichRule('%s', '%s')" % (zone, rule))
-        del self._timeouts[zone][rule]
-        obj = Rich_Rule(rule_str=rule)
-        self.fw.zone.remove_rule(zone, obj)
-        self.RichRuleRemoved(zone, rule)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ssi',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ssi", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def addRichRule(self, zone, rule, timeout, sender=None): # pylint: disable=W0613
+    def addRichRule(self, zone, rule, timeout, sender=None):  # pylint: disable=W0613
         zone = dbus_to_python(zone, str)
         rule = dbus_to_python(rule, str)
         timeout = dbus_to_python(timeout, int)
@@ -1491,32 +1513,31 @@ class FirewallD(DbusServiceObject):
         _zone = self.fw.zone.add_rule(zone, obj, timeout)
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout, self.disableTimedRichRule,
-                                           _zone, rule)
-            self.addTimeout(_zone, rule, tag)
+            GLib.timeout_add_seconds(timeout, self.RichRuleRemoved, _zone, rule)
 
         self.RichRuleAdded(_zone, rule, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def removeRichRule(self, zone, rule, sender=None): # pylint: disable=W0613
+    def removeRichRule(self, zone, rule, sender=None):  # pylint: disable=W0613
         zone = dbus_to_python(zone, str)
         rule = dbus_to_python(rule, str)
         log.debug1("zone.removeRichRule('%s', '%s')" % (zone, rule))
         obj = Rich_Rule(rule_str=rule)
         _zone = self.fw.zone.remove_rule(zone, obj)
-        self.removeTimeout(_zone, rule)
         self.RichRuleRemoved(_zone, rule)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryRichRule(self, zone, rule, sender=None): # pylint: disable=W0613
+    def queryRichRule(self, zone, rule, sender=None):  # pylint: disable=W0613
         zone = dbus_to_python(zone, str)
         rule = dbus_to_python(rule, str)
         log.debug1("zone.queryRichRule('%s', '%s')" % (zone, rule))
@@ -1524,10 +1545,11 @@ class FirewallD(DbusServiceObject):
         return self.fw.zone.query_rule(zone, obj)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getRichRules(self, zone, sender=None): # pylint: disable=W0613
+    def getRichRules(self, zone, sender=None):  # pylint: disable=W0613
         # returns the list of enabled rich rules for zone
         # TODO: should be renamed to listRichRules()
         # because is called by firewall-cmd --zone --list-rich-rules
@@ -1535,12 +1557,12 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getRichRules('%s')" % (zone))
         return self.fw.zone.list_rules(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ssi')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ssi")
     @dbus_handle_exceptions
     def RichRuleAdded(self, zone, rule, timeout):
         log.debug1("zone.RichRuleAdded('%s', '%s', %d)" % (zone, rule, timeout))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def RichRuleRemoved(self, zone, rule):
         log.debug1("zone.RichRuleRemoved('%s', '%s')" % (zone, rule))
@@ -1549,16 +1571,10 @@ class FirewallD(DbusServiceObject):
 
     # SERVICES
 
-    @dbus_handle_exceptions
-    def disableTimedService(self, zone, service):
-        log.debug1("zone.disableTimedService('%s', '%s')" % (zone, service))
-        del self._timeouts[zone][service]
-        self.fw.zone.remove_service(zone, service)
-        self.ServiceRemoved(zone, service)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ssi',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ssi", out_signature="s"
+    )
     @dbus_handle_exceptions
     def addService(self, zone, service, timeout, sender=None):
         # enables service <service> if not enabled already for zone
@@ -1571,16 +1587,15 @@ class FirewallD(DbusServiceObject):
         _zone = self.fw.zone.add_service(zone, service, timeout, sender)
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout, self.disableTimedService,
-                                           _zone, service)
-            self.addTimeout(_zone, service, tag)
+            GLib.timeout_add_seconds(timeout, self.ServiceRemoved, _zone, service)
 
         self.ServiceAdded(_zone, service, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def removeService(self, zone, service, sender=None):
         # disables service for zone
@@ -1591,15 +1606,15 @@ class FirewallD(DbusServiceObject):
 
         _zone = self.fw.zone.remove_service(zone, service)
 
-        self.removeTimeout(_zone, service)
         self.ServiceRemoved(_zone, service)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryService(self, zone, service, sender=None): # pylint: disable=W0613
+    def queryService(self, zone, service, sender=None):  # pylint: disable=W0613
         # returns true if a service is enabled for zone
         zone = dbus_to_python(zone, str)
         service = dbus_to_python(service, str)
@@ -1607,10 +1622,11 @@ class FirewallD(DbusServiceObject):
         return self.fw.zone.query_service(zone, service)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getServices(self, zone, sender=None): # pylint: disable=W0613
+    def getServices(self, zone, sender=None):  # pylint: disable=W0613
         # returns the list of enabled services for zone
         # TODO: should be renamed to listServices()
         # because is called by firewall-cmd --zone --list-services
@@ -1618,13 +1634,12 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getServices('%s')" % (zone))
         return self.fw.zone.list_services(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ssi')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ssi")
     @dbus_handle_exceptions
     def ServiceAdded(self, zone, service, timeout):
-        log.debug1("zone.ServiceAdded('%s', '%s', %d)" % \
-                       (zone, service, timeout))
+        log.debug1("zone.ServiceAdded('%s', '%s', %d)" % (zone, service, timeout))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def ServiceRemoved(self, zone, service):
         log.debug1("zone.ServiceRemoved('%s', '%s')" % (zone, service))
@@ -1633,60 +1648,54 @@ class FirewallD(DbusServiceObject):
 
     # PORTS
 
-    @dbus_handle_exceptions
-    def disableTimedPort(self, zone, port, protocol):
-        log.debug1("zone.disableTimedPort('%s', '%s', '%s')" % \
-                       (zone, port, protocol))
-        del self._timeouts[zone][(port, protocol)]
-        self.fw.zone.remove_port(zone, port, protocol)
-        self.PortRemoved(zone, port, protocol)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sssi',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sssi", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def addPort(self, zone, port, protocol, timeout, sender=None): # pylint: disable=R0913
+    def addPort(
+        self, zone, port, protocol, timeout, sender=None
+    ):  # pylint: disable=R0913
         # adds port <port> <protocol> if not enabled already to zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
         protocol = dbus_to_python(protocol, str)
         timeout = dbus_to_python(timeout, int)
-        log.debug1("zone.addPort('%s', '%s', '%s')" % \
-                       (zone, port, protocol))
+        log.debug1("zone.addPort('%s', '%s', '%s')" % (zone, port, protocol))
         self.accessCheck(sender)
         _zone = self.fw.zone.add_port(zone, port, protocol, timeout, sender)
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout, self.disableTimedPort,
-                                           _zone, port, protocol)
-            self.addTimeout(_zone, (port, protocol), tag)
+            GLib.timeout_add_seconds(timeout, self.PortRemoved, _zone, port, protocol)
 
         self.PortAdded(_zone, port, protocol, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sss", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def removePort(self, zone, port, protocol, sender=None): # pylint: disable=R0913
+    def removePort(self, zone, port, protocol, sender=None):  # pylint: disable=R0913
         # removes port<port> <protocol> if enabled from zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
         protocol = dbus_to_python(protocol, str)
-        log.debug1("zone.removePort('%s', '%s', '%s')" % \
-                       (zone, port, protocol))
+        log.debug1("zone.removePort('%s', '%s', '%s')" % (zone, port, protocol))
         self.accessCheck(sender)
-        _zone= self.fw.zone.remove_port(zone, port, protocol)
+        _zone = self.fw.zone.remove_port(zone, port, protocol)
 
-        self.removeTimeout(_zone, (port, protocol))
         self.PortRemoved(_zone, port, protocol)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryPort(self, zone, port, protocol, sender=None): # pylint: disable=W0613, R0913
+    def queryPort(
+        self, zone, port, protocol, sender=None
+    ):  # pylint: disable=W0613, R0913
         # returns true if a port is enabled for zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
@@ -1695,10 +1704,11 @@ class FirewallD(DbusServiceObject):
         return self.fw.zone.query_port(zone, port, protocol)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='aas')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="aas"
+    )
     @dbus_handle_exceptions
-    def getPorts(self, zone, sender=None): # pylint: disable=W0613
+    def getPorts(self, zone, sender=None):  # pylint: disable=W0613
         # returns the list of enabled ports
         # TODO: should be renamed to listPorts()
         # because is called by firewall-cmd --zone --list-ports
@@ -1706,32 +1716,26 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getPorts('%s')" % (zone))
         return self.fw.zone.list_ports(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='sssi')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="sssi")
     @dbus_handle_exceptions
     def PortAdded(self, zone, port, protocol, timeout=0):
-        log.debug1("zone.PortAdded('%s', '%s', '%s', %d)" % \
-                       (zone, port, protocol, timeout))
+        log.debug1(
+            "zone.PortAdded('%s', '%s', '%s', %d)" % (zone, port, protocol, timeout)
+        )
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='sss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="sss")
     @dbus_handle_exceptions
     def PortRemoved(self, zone, port, protocol):
-        log.debug1("zone.PortRemoved('%s', '%s', '%s')" % \
-                       (zone, port, protocol))
+        log.debug1("zone.PortRemoved('%s', '%s', '%s')" % (zone, port, protocol))
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     # PROTOCOLS
 
-    @dbus_handle_exceptions
-    def disableTimedProtocol(self, zone, protocol):
-        log.debug1("zone.disableTimedProtocol('%s', '%s')" % (zone, protocol))
-        del self._timeouts[zone][(protocol)]
-        self.fw.zone.remove_protocol(zone, protocol)
-        self.ProtocolRemoved(zone, protocol)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ssi',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ssi", out_signature="s"
+    )
     @dbus_handle_exceptions
     def addProtocol(self, zone, protocol, timeout, sender=None):
         # adds protocol <protocol> if not enabled already to zone
@@ -1743,16 +1747,15 @@ class FirewallD(DbusServiceObject):
         _zone = self.fw.zone.add_protocol(zone, protocol, timeout, sender)
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout, self.disableTimedProtocol,
-                                           _zone, protocol)
-            self.addTimeout(_zone, protocol, tag)
+            GLib.timeout_add_seconds(timeout, self.ProtocolRemoved, _zone, protocol)
 
         self.ProtocolAdded(_zone, protocol, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def removeProtocol(self, zone, protocol, sender=None):
         # removes protocol<protocol> if enabled from zone
@@ -1760,17 +1763,17 @@ class FirewallD(DbusServiceObject):
         protocol = dbus_to_python(protocol, str)
         log.debug1("zone.removeProtocol('%s', '%s')" % (zone, protocol))
         self.accessCheck(sender)
-        _zone= self.fw.zone.remove_protocol(zone, protocol)
+        _zone = self.fw.zone.remove_protocol(zone, protocol)
 
-        self.removeTimeout(_zone, protocol)
         self.ProtocolRemoved(_zone, protocol)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryProtocol(self, zone, protocol, sender=None): # pylint: disable=W0613
+    def queryProtocol(self, zone, protocol, sender=None):  # pylint: disable=W0613
         # returns true if a protocol is enabled for zone
         zone = dbus_to_python(zone, str)
         protocol = dbus_to_python(protocol, str)
@@ -1778,10 +1781,11 @@ class FirewallD(DbusServiceObject):
         return self.fw.zone.query_protocol(zone, protocol)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getProtocols(self, zone, sender=None): # pylint: disable=W0613
+    def getProtocols(self, zone, sender=None):  # pylint: disable=W0613
         # returns the list of enabled protocols
         # TODO: should be renamed to listProtocols()
         # because is called by firewall-cmd --zone --list-protocols
@@ -1789,13 +1793,12 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getProtocols('%s')" % (zone))
         return self.fw.zone.list_protocols(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ssi')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ssi")
     @dbus_handle_exceptions
     def ProtocolAdded(self, zone, protocol, timeout=0):
-        log.debug1("zone.ProtocolAdded('%s', '%s', %d)" % \
-                       (zone, protocol, timeout))
+        log.debug1("zone.ProtocolAdded('%s', '%s', %d)" % (zone, protocol, timeout))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def ProtocolRemoved(self, zone, protocol):
         log.debug1("zone.ProtocolRemoved('%s', '%s')" % (zone, protocol))
@@ -1804,74 +1807,71 @@ class FirewallD(DbusServiceObject):
 
     # SOURCE PORTS
 
-    @dbus_handle_exceptions
-    def disableTimedSourcePort(self, zone, port, protocol):
-        log.debug1("zone.disableTimedSourcePort('%s', '%s', '%s')" % \
-                   (zone, port, protocol))
-        del self._timeouts[zone][("sport", port, protocol)]
-        self.fw.zone.remove_source_port(zone, port, protocol)
-        self.SourcePortRemoved(zone, port, protocol)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sssi',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sssi", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def addSourcePort(self, zone, port, protocol, timeout, sender=None): # pylint: disable=R0913
+    def addSourcePort(
+        self, zone, port, protocol, timeout, sender=None
+    ):  # pylint: disable=R0913
         # adds source port <port> <protocol> if not enabled already to zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
         protocol = dbus_to_python(protocol, str)
         timeout = dbus_to_python(timeout, int)
-        log.debug1("zone.addSourcePort('%s', '%s', '%s')" % (zone, port,
-                                                             protocol))
+        log.debug1("zone.addSourcePort('%s', '%s', '%s')" % (zone, port, protocol))
         self.accessCheck(sender)
-        _zone = self.fw.zone.add_source_port(zone, port, protocol, timeout,
-                                             sender)
+        _zone = self.fw.zone.add_source_port(zone, port, protocol, timeout, sender)
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout, self.disableTimedSourcePort,
-                                           _zone, port, protocol)
-            self.addTimeout(_zone, ("sport", port, protocol), tag)
+            GLib.timeout_add_seconds(
+                timeout, self.SourcePortRemoved, _zone, port, protocol
+            )
 
         self.SourcePortAdded(_zone, port, protocol, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sss", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def removeSourcePort(self, zone, port, protocol, sender=None): # pylint: disable=R0913
+    def removeSourcePort(
+        self, zone, port, protocol, sender=None
+    ):  # pylint: disable=R0913
         # removes source port<port> <protocol> if enabled from zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
         protocol = dbus_to_python(protocol, str)
-        log.debug1("zone.removeSourcePort('%s', '%s', '%s')" % (zone, port,
-                                                                protocol))
+        log.debug1("zone.removeSourcePort('%s', '%s', '%s')" % (zone, port, protocol))
         self.accessCheck(sender)
-        _zone= self.fw.zone.remove_source_port(zone, port, protocol)
+        _zone = self.fw.zone.remove_source_port(zone, port, protocol)
 
-        self.removeTimeout(_zone, ("sport", port, protocol))
         self.SourcePortRemoved(_zone, port, protocol)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def querySourcePort(self, zone, port, protocol, sender=None): # pylint: disable=W0613, R0913
+    def querySourcePort(
+        self, zone, port, protocol, sender=None
+    ):  # pylint: disable=W0613, R0913
         # returns true if a source port is enabled for zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
         protocol = dbus_to_python(protocol, str)
-        log.debug1("zone.querySourcePort('%s', '%s', '%s')" % (zone, port,
-                                                               protocol))
+        log.debug1("zone.querySourcePort('%s', '%s', '%s')" % (zone, port, protocol))
         return self.fw.zone.query_source_port(zone, port, protocol)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='aas')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="aas"
+    )
     @dbus_handle_exceptions
-    def getSourcePorts(self, zone, sender=None): # pylint: disable=W0613
+    def getSourcePorts(self, zone, sender=None):  # pylint: disable=W0613
         # returns the list of enabled source ports
         # TODO: should be renamed to listSourcePorts()
         # because is called by firewall-cmd --zone --list-source-ports
@@ -1879,31 +1879,27 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getSourcePorts('%s')" % (zone))
         return self.fw.zone.list_source_ports(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='sssi')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="sssi")
     @dbus_handle_exceptions
     def SourcePortAdded(self, zone, port, protocol, timeout=0):
-        log.debug1("zone.SourcePortAdded('%s', '%s', '%s', %d)" % \
-                   (zone, port, protocol, timeout))
+        log.debug1(
+            "zone.SourcePortAdded('%s', '%s', '%s', %d)"
+            % (zone, port, protocol, timeout)
+        )
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='sss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="sss")
     @dbus_handle_exceptions
     def SourcePortRemoved(self, zone, port, protocol):
-        log.debug1("zone.SourcePortRemoved('%s', '%s', '%s')" % (zone, port,
-                                                                 protocol))
+        log.debug1("zone.SourcePortRemoved('%s', '%s', '%s')" % (zone, port, protocol))
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     # MASQUERADE
 
-    @dbus_handle_exceptions
-    def disableTimedMasquerade(self, zone):
-        del self._timeouts[zone]["masquerade"]
-        self.fw.zone.remove_masquerade(zone)
-        self.MasqueradeRemoved(zone)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='si',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="si", out_signature="s"
+    )
     @dbus_handle_exceptions
     def addMasquerade(self, zone, timeout, sender=None):
         # adds masquerade if not added already
@@ -1914,16 +1910,15 @@ class FirewallD(DbusServiceObject):
         _zone = self.fw.zone.add_masquerade(zone, timeout, sender)
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout, self.disableTimedMasquerade,
-                                           _zone)
-            self.addTimeout(_zone, "masquerade", tag)
+            GLib.timeout_add_seconds(timeout, self.MasqueradeRemoved, _zone)
 
         self.MasqueradeAdded(_zone, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="s"
+    )
     @dbus_handle_exceptions
     def removeMasquerade(self, zone, sender=None):
         # removes masquerade
@@ -1932,26 +1927,26 @@ class FirewallD(DbusServiceObject):
         self.accessCheck(sender)
         _zone = self.fw.zone.remove_masquerade(zone)
 
-        self.removeTimeout(_zone, "masquerade")
         self.MasqueradeRemoved(_zone)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryMasquerade(self, zone, sender=None): # pylint: disable=W0613
+    def queryMasquerade(self, zone, sender=None):  # pylint: disable=W0613
         # returns true if a masquerade is added
         zone = dbus_to_python(zone, str)
         log.debug1("zone.queryMasquerade('%s')" % (zone))
         return self.fw.zone.query_masquerade(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='si')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="si")
     @dbus_handle_exceptions
     def MasqueradeAdded(self, zone, timeout=0):
         log.debug1("zone.MasqueradeAdded('%s', %d)" % (zone, timeout))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='s')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="s")
     @dbus_handle_exceptions
     def MasqueradeRemoved(self, zone):
         log.debug1("zone.MasqueradeRemoved('%s')" % (zone))
@@ -1960,18 +1955,14 @@ class FirewallD(DbusServiceObject):
 
     # FORWARD PORT
 
-    @dbus_handle_exceptions
-    def disable_forward_port(self, zone, port, protocol, toport, toaddr): # pylint: disable=R0913
-        del self._timeouts[zone][(port, protocol, toport, toaddr)]
-        self.fw.zone.remove_forward_port(zone, port, protocol, toport, toaddr)
-        self.ForwardPortRemoved(zone, port, protocol, toport, toaddr)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sssssi',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sssssi", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def addForwardPort(self, zone, port, protocol, toport, toaddr, timeout,
-                       sender=None): # pylint: disable=R0913
+    def addForwardPort(
+        self, zone, port, protocol, toport, toaddr, timeout, sender=None
+    ):  # pylint: disable=R0913
         # add forward port if not enabled already for zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
@@ -1979,66 +1970,73 @@ class FirewallD(DbusServiceObject):
         toport = dbus_to_python(toport, str)
         toaddr = dbus_to_python(toaddr, str)
         timeout = dbus_to_python(timeout, int)
-        log.debug1("zone.addForwardPort('%s', '%s', '%s', '%s', '%s')" % \
-                       (zone, port, protocol, toport, toaddr))
+        log.debug1(
+            "zone.addForwardPort('%s', '%s', '%s', '%s', '%s')"
+            % (zone, port, protocol, toport, toaddr)
+        )
         self.accessCheck(sender)
-        _zone = self.fw.zone.add_forward_port(zone, port, protocol, toport,
-                                              toaddr, timeout, sender)
+        _zone = self.fw.zone.add_forward_port(
+            zone, port, protocol, toport, toaddr, timeout, sender
+        )
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout,
-                                           self.disable_forward_port,
-                                           _zone, port, protocol, toport,
-                                           toaddr)
-            self.addTimeout(_zone, (port, protocol, toport, toaddr), tag)
+            GLib.timeout_add_seconds(
+                timeout, self.ForwardPortRemoved, _zone, port, protocol, toport, toaddr
+            )
 
         self.ForwardPortAdded(_zone, port, protocol, toport, toaddr, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sssss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sssss", out_signature="s"
+    )
     @dbus_handle_exceptions
-    def removeForwardPort(self, zone, port, protocol, toport, toaddr,
-                          sender=None): # pylint: disable=R0913
+    def removeForwardPort(
+        self, zone, port, protocol, toport, toaddr, sender=None
+    ):  # pylint: disable=R0913
         # remove forward port from zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
         protocol = dbus_to_python(protocol, str)
         toport = dbus_to_python(toport, str)
         toaddr = dbus_to_python(toaddr, str)
-        log.debug1("zone.removeForwardPort('%s', '%s', '%s', '%s', '%s')" % \
-                       (zone, port, protocol, toport, toaddr))
+        log.debug1(
+            "zone.removeForwardPort('%s', '%s', '%s', '%s', '%s')"
+            % (zone, port, protocol, toport, toaddr)
+        )
         self.accessCheck(sender)
-        _zone = self.fw.zone.remove_forward_port(zone, port, protocol, toport,
-                                                 toaddr)
+        _zone = self.fw.zone.remove_forward_port(zone, port, protocol, toport, toaddr)
 
-        self.removeTimeout(_zone, (port, protocol, toport, toaddr))
         self.ForwardPortRemoved(_zone, port, protocol, toport, toaddr)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='sssss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="sssss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryForwardPort(self, zone, port, protocol, toport, toaddr,
-                         sender=None): # pylint: disable=W0613, R0913
+    def queryForwardPort(
+        self, zone, port, protocol, toport, toaddr, sender=None
+    ):  # pylint: disable=W0613, R0913
         # returns true if a forward port is enabled for zone
         zone = dbus_to_python(zone, str)
         port = dbus_to_python(port, str)
         protocol = dbus_to_python(protocol, str)
         toport = dbus_to_python(toport, str)
         toaddr = dbus_to_python(toaddr, str)
-        log.debug1("zone.queryForwardPort('%s', '%s', '%s', '%s', '%s')" % \
-                       (zone, port, protocol, toport, toaddr))
-        return self.fw.zone.query_forward_port(zone, port, protocol, toport,
-                                               toaddr)
+        log.debug1(
+            "zone.queryForwardPort('%s', '%s', '%s', '%s', '%s')"
+            % (zone, port, protocol, toport, toaddr)
+        )
+        return self.fw.zone.query_forward_port(zone, port, protocol, toport, toaddr)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='aas')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="aas"
+    )
     @dbus_handle_exceptions
-    def getForwardPorts(self, zone, sender=None): # pylint: disable=W0613
+    def getForwardPorts(self, zone, sender=None):  # pylint: disable=W0613
         # returns the list of enabled ports for zone
         # TODO: should be renamed to listForwardPorts()
         # because is called by firewall-cmd --zone --list-forward-ports
@@ -2046,33 +2044,34 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getForwardPorts('%s')" % (zone))
         return self.fw.zone.list_forward_ports(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='sssssi')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="sssssi")
     @dbus_handle_exceptions
-    def ForwardPortAdded(self, zone, port, protocol, toport, toaddr,
-                         timeout=0): # pylint: disable=R0913
-        log.debug1("zone.ForwardPortAdded('%s', '%s', '%s', '%s', '%s', %d)" % \
-                       (zone, port, protocol, toport, toaddr, timeout))
+    def ForwardPortAdded(
+        self, zone, port, protocol, toport, toaddr, timeout=0
+    ):  # pylint: disable=R0913
+        log.debug1(
+            "zone.ForwardPortAdded('%s', '%s', '%s', '%s', '%s', %d)"
+            % (zone, port, protocol, toport, toaddr, timeout)
+        )
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='sssss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="sssss")
     @dbus_handle_exceptions
-    def ForwardPortRemoved(self, zone, port, protocol, toport, toaddr): # pylint: disable=R0913
-        log.debug1("zone.ForwardPortRemoved('%s', '%s', '%s', '%s', '%s')" % \
-                       (zone, port, protocol, toport, toaddr))
+    def ForwardPortRemoved(
+        self, zone, port, protocol, toport, toaddr
+    ):  # pylint: disable=R0913
+        log.debug1(
+            "zone.ForwardPortRemoved('%s', '%s', '%s', '%s', '%s')"
+            % (zone, port, protocol, toport, toaddr)
+        )
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     # ICMP BLOCK
 
-    @dbus_handle_exceptions
-    def disableTimedIcmpBlock(self, zone, icmp, sender): # pylint: disable=W0613
-        log.debug1("zone.disableTimedIcmpBlock('%s', '%s')" % (zone, icmp))
-        del self._timeouts[zone][icmp]
-        self.fw.zone.remove_icmp_block(zone, icmp)
-        self.IcmpBlockRemoved(zone, icmp)
-
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ssi',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ssi", out_signature="s"
+    )
     @dbus_handle_exceptions
     def addIcmpBlock(self, zone, icmp, timeout, sender=None):
         # add icmpblock <icmp> if not enabled already for zone
@@ -2084,16 +2083,15 @@ class FirewallD(DbusServiceObject):
         _zone = self.fw.zone.add_icmp_block(zone, icmp, timeout, sender)
 
         if timeout > 0:
-            tag = GLib.timeout_add_seconds(timeout, self.disableTimedIcmpBlock,
-                                           _zone, icmp, sender)
-            self.addTimeout(_zone, icmp, tag)
+            GLib.timeout_add_seconds(timeout, self.IcmpBlockRemoved, _zone, icmp)
 
         self.IcmpBlockAdded(_zone, icmp, timeout)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="s"
+    )
     @dbus_handle_exceptions
     def removeIcmpBlock(self, zone, icmp, sender=None):
         # removes icmpBlock from zone
@@ -2103,15 +2101,15 @@ class FirewallD(DbusServiceObject):
         self.accessCheck(sender)
         _zone = self.fw.zone.remove_icmp_block(zone, icmp)
 
-        self.removeTimeout(_zone, icmp)
         self.IcmpBlockRemoved(_zone, icmp)
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='ss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="ss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryIcmpBlock(self, zone, icmp, sender=None): # pylint: disable=W0613
+    def queryIcmpBlock(self, zone, icmp, sender=None):  # pylint: disable=W0613
         # returns true if a icmp is enabled for zone
         zone = dbus_to_python(zone, str)
         icmp = dbus_to_python(icmp, str)
@@ -2119,10 +2117,11 @@ class FirewallD(DbusServiceObject):
         return self.fw.zone.query_icmp_block(zone, icmp)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getIcmpBlocks(self, zone, sender=None): # pylint: disable=W0613
+    def getIcmpBlocks(self, zone, sender=None):  # pylint: disable=W0613
         # returns the list of enabled icmpblocks
         # TODO: should be renamed to listIcmpBlocks()
         # because is called by firewall-cmd --zone --list-icmp-blocks
@@ -2130,13 +2129,12 @@ class FirewallD(DbusServiceObject):
         log.debug1("zone.getIcmpBlocks('%s')" % (zone))
         return self.fw.zone.list_icmp_blocks(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ssi')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ssi")
     @dbus_handle_exceptions
     def IcmpBlockAdded(self, zone, icmp, timeout=0):
-        log.debug1("zone.IcmpBlockAdded('%s', '%s', %d)" % \
-                       (zone, icmp, timeout))
+        log.debug1("zone.IcmpBlockAdded('%s', '%s', %d)" % (zone, icmp, timeout))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="ss")
     @dbus_handle_exceptions
     def IcmpBlockRemoved(self, zone, icmp):
         log.debug1("zone.IcmpBlockRemoved('%s', '%s')" % (zone, icmp))
@@ -2146,8 +2144,9 @@ class FirewallD(DbusServiceObject):
     # ICMP BLOCK INVERSION
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="s"
+    )
     @dbus_handle_exceptions
     def addIcmpBlockInversion(self, zone, sender=None):
         # adds icmpBlockInversion if not added already
@@ -2160,8 +2159,9 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="s"
+    )
     @dbus_handle_exceptions
     def removeIcmpBlockInversion(self, zone, sender=None):
         # removes icmpBlockInversion
@@ -2174,21 +2174,22 @@ class FirewallD(DbusServiceObject):
         return _zone
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_ZONE, in_signature='s',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_ZONE, in_signature="s", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryIcmpBlockInversion(self, zone, sender=None): # pylint: disable=W0613
+    def queryIcmpBlockInversion(self, zone, sender=None):  # pylint: disable=W0613
         # returns true if a icmpBlockInversion is added
         zone = dbus_to_python(zone, str)
         log.debug1("zone.queryIcmpBlockInversion('%s')" % (zone))
         return self.fw.zone.query_icmp_block_inversion(zone)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='s')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="s")
     @dbus_handle_exceptions
     def IcmpBlockInversionAdded(self, zone):
         log.debug1("zone.IcmpBlockInversionAdded('%s')" % (zone))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_ZONE, signature='s')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_ZONE, signature="s")
     @dbus_handle_exceptions
     def IcmpBlockInversionRemoved(self, zone):
         log.debug1("zone.IcmpBlockInversionRemoved('%s')" % (zone))
@@ -2200,9 +2201,12 @@ class FirewallD(DbusServiceObject):
     # DIRECT CHAIN
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sss',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sss",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def addChain(self, ipv, table, chain, sender=None):
         # inserts direct chain
@@ -2215,9 +2219,12 @@ class FirewallD(DbusServiceObject):
         self.ChainAdded(ipv, table, chain)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sss',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sss",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def removeChain(self, ipv, table, chain, sender=None):
         # removes direct chain
@@ -2230,11 +2237,14 @@ class FirewallD(DbusServiceObject):
         self.ChainRemoved(ipv, table, chain)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sss",
+        out_signature="b",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def queryChain(self, ipv, table, chain, sender=None): # pylint: disable=W0613
+    def queryChain(self, ipv, table, chain, sender=None):  # pylint: disable=W0613
         # returns true if a chain is enabled
         ipv = dbus_to_python(ipv, str)
         table = dbus_to_python(table, str)
@@ -2243,11 +2253,14 @@ class FirewallD(DbusServiceObject):
         return self.fw.direct.query_chain(ipv, table, chain)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='ss',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="ss",
+        out_signature="as",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def getChains(self, ipv, table, sender=None): # pylint: disable=W0613
+    def getChains(self, ipv, table, sender=None):  # pylint: disable=W0613
         # returns list of added chains
         ipv = dbus_to_python(ipv, str)
         table = dbus_to_python(table, str)
@@ -2255,72 +2268,97 @@ class FirewallD(DbusServiceObject):
         return self.fw.direct.get_chains(ipv, table)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='',
-                         out_signature='a(sss)')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="",
+        out_signature="a(sss)",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def getAllChains(self, sender=None): # pylint: disable=W0613
+    def getAllChains(self, sender=None):  # pylint: disable=W0613
         # returns list of added chains
         log.debug1("direct.getAllChains()")
         return self.fw.direct.get_all_chains()
 
-    @dbus_service_signal_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_DIRECT, signature='sss')
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        signature="sss",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def ChainAdded(self, ipv, table, chain):
         log.debug1("direct.ChainAdded('%s', '%s', '%s')" % (ipv, table, chain))
 
-    @dbus_service_signal_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_DIRECT, signature='sss')
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        signature="sss",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def ChainRemoved(self, ipv, table, chain):
-        log.debug1("direct.ChainRemoved('%s', '%s', '%s')" % (ipv, table,
-                                                              chain))
+        log.debug1("direct.ChainRemoved('%s', '%s', '%s')" % (ipv, table, chain))
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     # DIRECT RULE
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT,
-                         in_signature='sssias', out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sssias",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def addRule(self, ipv, table, chain, priority, args, sender=None): # pylint: disable=R0913
+    def addRule(
+        self, ipv, table, chain, priority, args, sender=None
+    ):  # pylint: disable=R0913
         # inserts direct rule
         ipv = dbus_to_python(ipv, str)
         table = dbus_to_python(table, str)
         chain = dbus_to_python(chain, str)
         priority = dbus_to_python(priority, int)
-        args = tuple( dbus_to_python(i, str) for i in args )
-        log.debug1("direct.addRule('%s', '%s', '%s', %d, '%s')" % \
-                       (ipv, table, chain, priority, "','".join(args)))
+        args = tuple(dbus_to_python(i, str) for i in args)
+        log.debug1(
+            "direct.addRule('%s', '%s', '%s', %d, '%s')"
+            % (ipv, table, chain, priority, "','".join(args))
+        )
         self.accessCheck(sender)
         self.fw.direct.add_rule(ipv, table, chain, priority, args)
         self.RuleAdded(ipv, table, chain, priority, args)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT,
-                         in_signature='sssias', out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sssias",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def removeRule(self, ipv, table, chain, priority, args, sender=None): # pylint: disable=R0913
+    def removeRule(
+        self, ipv, table, chain, priority, args, sender=None
+    ):  # pylint: disable=R0913
         # removes direct rule
         ipv = dbus_to_python(ipv, str)
         table = dbus_to_python(table, str)
         chain = dbus_to_python(chain, str)
         priority = dbus_to_python(priority, int)
-        args = tuple( dbus_to_python(i, str) for i in args )
-        log.debug1("direct.removeRule('%s', '%s', '%s', %d, '%s')" % \
-                       (ipv, table, chain, priority, "','".join(args)))
+        args = tuple(dbus_to_python(i, str) for i in args)
+        log.debug1(
+            "direct.removeRule('%s', '%s', '%s', %d, '%s')"
+            % (ipv, table, chain, priority, "','".join(args))
+        )
         self.accessCheck(sender)
         self.fw.direct.remove_rule(ipv, table, chain, priority, args)
         self.RuleRemoved(ipv, table, chain, priority, args)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sss',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sss",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def removeRules(self, ipv, table, chain, sender=None):
         # removes direct rule
@@ -2329,32 +2367,42 @@ class FirewallD(DbusServiceObject):
         chain = dbus_to_python(chain, str)
         log.debug1("direct.removeRules('%s', '%s', '%s')" % (ipv, table, chain))
         self.accessCheck(sender)
-        for (priority, args) in self.fw.direct.get_rules(ipv, table, chain):
+        for priority, args in self.fw.direct.get_rules(ipv, table, chain):
             self.fw.direct.remove_rule(ipv, table, chain, priority, args)
             self.RuleRemoved(ipv, table, chain, priority, args)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT,
-                         in_signature='sssias', out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sssias",
+        out_signature="b",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def queryRule(self, ipv, table, chain, priority, args, sender=None): # pylint: disable=W0613, R0913
+    def queryRule(
+        self, ipv, table, chain, priority, args, sender=None
+    ):  # pylint: disable=W0613, R0913
         # returns true if a rule is enabled
         ipv = dbus_to_python(ipv, str)
         table = dbus_to_python(table, str)
         chain = dbus_to_python(chain, str)
         priority = dbus_to_python(priority, int)
-        args = tuple( dbus_to_python(i, str) for i in args )
-        log.debug1("direct.queryRule('%s', '%s', '%s', %d, '%s')" % \
-                       (ipv, table, chain, priority, "','".join(args)))
+        args = tuple(dbus_to_python(i, str) for i in args)
+        log.debug1(
+            "direct.queryRule('%s', '%s', '%s', %d, '%s')"
+            % (ipv, table, chain, priority, "','".join(args))
+        )
         return self.fw.direct.query_rule(ipv, table, chain, priority, args)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sss',
-                         out_signature='a(ias)')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sss",
+        out_signature="a(ias)",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def getRules(self, ipv, table, chain, sender=None): # pylint: disable=W0613
+    def getRules(self, ipv, table, chain, sender=None):  # pylint: disable=W0613
         # returns list of added rules
         ipv = dbus_to_python(ipv, str)
         table = dbus_to_python(table, str)
@@ -2363,52 +2411,67 @@ class FirewallD(DbusServiceObject):
         return self.fw.direct.get_rules(ipv, table, chain)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='',
-                         out_signature='a(sssias)')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="",
+        out_signature="a(sssias)",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def getAllRules(self, sender=None): # pylint: disable=W0613
+    def getAllRules(self, sender=None):  # pylint: disable=W0613
         # returns list of added rules
         log.debug1("direct.getAllRules()")
         return self.fw.direct.get_all_rules()
 
-    @dbus_service_signal_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_DIRECT, signature='sssias')
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        signature="sssias",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def RuleAdded(self, ipv, table, chain, priority, args): # pylint: disable=R0913
-        log.debug1("direct.RuleAdded('%s', '%s', '%s', %d, '%s')" % \
-                       (ipv, table, chain, priority, "','".join(args)))
+    def RuleAdded(self, ipv, table, chain, priority, args):  # pylint: disable=R0913
+        log.debug1(
+            "direct.RuleAdded('%s', '%s', '%s', %d, '%s')"
+            % (ipv, table, chain, priority, "','".join(args))
+        )
 
-    @dbus_service_signal_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_DIRECT, signature='sssias')
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        signature="sssias",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def RuleRemoved(self, ipv, table, chain, priority, args): # pylint: disable=R0913
-        log.debug1("direct.RuleRemoved('%s', '%s', '%s', %d, '%s')" % \
-                       (ipv, table, chain, priority, "','".join(args)))
+    def RuleRemoved(self, ipv, table, chain, priority, args):  # pylint: disable=R0913
+        log.debug1(
+            "direct.RuleRemoved('%s', '%s', '%s', %d, '%s')"
+            % (ipv, table, chain, priority, "','".join(args))
+        )
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     # DIRECT PASSTHROUGH (untracked)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sas',
-                         out_signature='s')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sas",
+        out_signature="s",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def passthrough(self, ipv, args, sender=None):
         # inserts direct rule
         ipv = dbus_to_python(ipv, str)
-        args = tuple( dbus_to_python(i, str) for i in args )
+        args = tuple(dbus_to_python(i, str) for i in args)
         log.debug1("direct.passthrough('%s', '%s')" % (ipv, "','".join(args)))
         self.accessCheck(sender)
         try:
             return self.fw.direct.passthrough(ipv, args)
         except FirewallError as error:
             if ipv in ["ipv4", "ipv6"]:
-                query_args = set(["-C", "--check",
-                                  "-L", "--list"])
+                query_args = {"-C", "--check", "-L", "--list"}
             else:
-                query_args = set(["-L", "--list"])
+                query_args = {"-L", "--list"}
             msg = str(error)
             if error.code == errors.COMMAND_FAILED:
                 if len(set(args) & query_args) <= 0:
@@ -2419,64 +2482,76 @@ class FirewallD(DbusServiceObject):
     # DIRECT PASSTHROUGH (tracked)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sas',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sas",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def addPassthrough(self, ipv, args, sender=None):
         # inserts direct passthrough
         ipv = dbus_to_python(ipv)
-        args = tuple( dbus_to_python(i) for i in args )
-        log.debug1("direct.addPassthrough('%s', '%s')" % \
-                   (ipv, "','".join(args)))
+        args = tuple(dbus_to_python(i) for i in args)
+        log.debug1("direct.addPassthrough('%s', '%s')" % (ipv, "','".join(args)))
         self.accessCheck(sender)
         self.fw.direct.add_passthrough(ipv, args)
         self.PassthroughAdded(ipv, args)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sas',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sas",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def removePassthrough(self, ipv, args, sender=None):
         # removes direct passthrough
         ipv = dbus_to_python(ipv)
-        args = tuple( dbus_to_python(i) for i in args )
-        log.debug1("direct.removePassthrough('%s', '%s')" % \
-                       (ipv, "','".join(args)))
+        args = tuple(dbus_to_python(i) for i in args)
+        log.debug1("direct.removePassthrough('%s', '%s')" % (ipv, "','".join(args)))
         self.accessCheck(sender)
         self.fw.direct.remove_passthrough(ipv, args)
         self.PassthroughRemoved(ipv, args)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='sas',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="sas",
+        out_signature="b",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def queryPassthrough(self, ipv, args, sender=None): # pylint: disable=W0613
+    def queryPassthrough(self, ipv, args, sender=None):  # pylint: disable=W0613
         # returns true if a passthrough is enabled
         ipv = dbus_to_python(ipv)
-        args = tuple( dbus_to_python(i) for i in args )
-        log.debug1("direct.queryPassthrough('%s', '%s')" % \
-                       (ipv, "','".join(args)))
+        args = tuple(dbus_to_python(i) for i in args)
+        log.debug1("direct.queryPassthrough('%s', '%s')" % (ipv, "','".join(args)))
         return self.fw.direct.query_passthrough(ipv, args)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='',
-                         out_signature='a(sas)')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="",
+        out_signature="a(sas)",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def getAllPassthroughs(self, sender=None): # pylint: disable=W0613
+    def getAllPassthroughs(self, sender=None):  # pylint: disable=W0613
         # returns list of all added passthroughs
         log.debug1("direct.getAllPassthroughs()")
         return self.fw.direct.get_all_passthroughs()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="",
+        out_signature="",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def removeAllPassthroughs(self, sender=None): # pylint: disable=W0613
+    def removeAllPassthroughs(self, sender=None):  # pylint: disable=W0613
         # remove all passhroughs
         log.debug1("direct.removeAllPassthroughs()")
         # remove in reverse order to avoid removing non-empty chains
@@ -2484,40 +2559,46 @@ class FirewallD(DbusServiceObject):
             self.removePassthrough(*passthrough)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_DIRECT_INFO)
-    @dbus_service_method_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_DIRECT, in_signature='s',
-                         out_signature='aas')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        in_signature="s",
+        out_signature="aas",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
-    def getPassthroughs(self, ipv, sender=None): # pylint: disable=W0613
+    def getPassthroughs(self, ipv, sender=None):  # pylint: disable=W0613
         # returns list of all added passthroughs with ipv
         ipv = dbus_to_python(ipv)
         log.debug1("direct.getPassthroughs('%s')", ipv)
         return self.fw.direct.get_passthroughs(ipv)
 
-    @dbus_service_signal_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_DIRECT, signature='sas')
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        signature="sas",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def PassthroughAdded(self, ipv, args):
-        log.debug1("direct.PassthroughAdded('%s', '%s')" % \
-                       (ipv, "','".join(args)))
+        log.debug1("direct.PassthroughAdded('%s', '%s')" % (ipv, "','".join(args)))
 
-    @dbus_service_signal_deprecated(config.dbus.DBUS_INTERFACE_DIRECT)
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_DIRECT, signature='sas')
+    @dbus_service_signal(
+        config.dbus.DBUS_INTERFACE_DIRECT,
+        signature="sas",
+        is_deprecated=True,
+    )
     @dbus_handle_exceptions
     def PassthroughRemoved(self, ipv, args):
-        log.debug1("direct.PassthroughRemoved('%s', '%s')" % \
-                       (ipv, "','".join(args)))
+        log.debug1("direct.PassthroughRemoved('%s', '%s')" % (ipv, "','".join(args)))
 
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_ALL)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature="", out_signature="")
     @dbus_handle_exceptions
-    def authorizeAll(self, sender=None): # pylint: disable=W0613
-        """ PK_ACTION_ALL implies all other actions, i.e. once a subject is
-            authorized for PK_ACTION_ALL it's also authorized for any other action.
-            Use-case is GUI (RHBZ#994729).
+    def authorizeAll(self, sender=None):  # pylint: disable=W0613
+        """PK_ACTION_ALL implies all other actions, i.e. once a subject is
+        authorized for PK_ACTION_ALL it's also authorized for any other action.
+        Use-case is GUI (RHBZ#994729).
         """
         pass
 
@@ -2526,29 +2607,34 @@ class FirewallD(DbusServiceObject):
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='s',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_IPSET, in_signature="s", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryIPSet(self, ipset, sender=None): # pylint: disable=W0613
+    def queryIPSet(self, ipset, sender=None):  # pylint: disable=W0613
         # returns true if a set with the name exists
         ipset = dbus_to_python(ipset)
         log.debug1("ipset.queryIPSet('%s')" % (ipset))
         return self.fw.ipset.query_ipset(ipset)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_IPSET, in_signature="", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getIPSets(self, sender=None): # pylint: disable=W0613
+    def getIPSets(self, sender=None):  # pylint: disable=W0613
         # returns list of added sets
         log.debug1("ipsets.getIPSets()")
         return self.fw.ipset.get_ipsets()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='s',
-                         out_signature=IPSet.DBUS_SIGNATURE)
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_IPSET,
+        in_signature="s",
+        out_signature=IPSet.DBUS_SIGNATURE,
+    )
     @dbus_handle_exceptions
-    def getIPSetSettings(self, ipset, sender=None): # pylint: disable=W0613
+    def getIPSetSettings(self, ipset, sender=None):  # pylint: disable=W0613
         # returns ipset settings for ipset
         ipset = dbus_to_python(ipset, str)
         log.debug1("getIPSetSettings(%s)", ipset)
@@ -2557,8 +2643,9 @@ class FirewallD(DbusServiceObject):
     # set entries # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='ss',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_IPSET, in_signature="ss", out_signature=""
+    )
     @dbus_handle_exceptions
     def addEntry(self, ipset, entry, sender=None):
         # adds ipset entry
@@ -2570,8 +2657,9 @@ class FirewallD(DbusServiceObject):
         self.EntryAdded(ipset, entry)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='ss',
-                         out_signature='')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_IPSET, in_signature="ss", out_signature=""
+    )
     @dbus_handle_exceptions
     def removeEntry(self, ipset, entry, sender=None):
         # removes ipset entry
@@ -2583,10 +2671,11 @@ class FirewallD(DbusServiceObject):
         self.EntryRemoved(ipset, entry)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='ss',
-                         out_signature='b')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_IPSET, in_signature="ss", out_signature="b"
+    )
     @dbus_handle_exceptions
-    def queryEntry(self, ipset, entry, sender=None): # pylint: disable=W0613
+    def queryEntry(self, ipset, entry, sender=None):  # pylint: disable=W0613
         # returns true if the entry exists in the ipset
         ipset = dbus_to_python(ipset)
         entry = dbus_to_python(entry)
@@ -2594,19 +2683,20 @@ class FirewallD(DbusServiceObject):
         return self.fw.ipset.query_entry(ipset, entry)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='s',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE_IPSET, in_signature="s", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getEntries(self, ipset, sender=None): # pylint: disable=W0613
+    def getEntries(self, ipset, sender=None):  # pylint: disable=W0613
         # returns list of added entries for the ipset
         ipset = dbus_to_python(ipset)
         log.debug1("ipset.getEntries('%s')" % ipset)
         return self.fw.ipset.get_entries(ipset)
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature='sas')
+    @dbus_service_method(config.dbus.DBUS_INTERFACE_IPSET, in_signature="sas")
     @dbus_handle_exceptions
-    def setEntries(self, ipset, entries, sender=None): # pylint: disable=W0613
+    def setEntries(self, ipset, entries, sender=None):  # pylint: disable=W0613
         # returns list of added entries for the ipset
         ipset = dbus_to_python(ipset)
         entries = dbus_to_python(entries, list)
@@ -2620,14 +2710,14 @@ class FirewallD(DbusServiceObject):
         for entry in old_entries_set - entries_set:
             self.EntryRemoved(ipset, entry)
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_IPSET, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_IPSET, signature="ss")
     @dbus_handle_exceptions
     def EntryAdded(self, ipset, entry):
         ipset = dbus_to_python(ipset)
         entry = dbus_to_python(entry)
         log.debug1("ipset.EntryAdded('%s', '%s')" % (ipset, entry))
 
-    @dbus.service.signal(config.dbus.DBUS_INTERFACE_IPSET, signature='ss')
+    @dbus_service_signal(config.dbus.DBUS_INTERFACE_IPSET, signature="ss")
     @dbus_handle_exceptions
     def EntryRemoved(self, ipset, entry):
         ipset = dbus_to_python(ipset)
@@ -2639,19 +2729,23 @@ class FirewallD(DbusServiceObject):
     # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # # #
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='',
-                         out_signature='as')
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE, in_signature="", out_signature="as"
+    )
     @dbus_handle_exceptions
-    def getHelpers(self, sender=None): # pylint: disable=W0613
+    def getHelpers(self, sender=None):  # pylint: disable=W0613
         # returns list of added sets
         log.debug1("helpers.getHelpers()")
         return self.fw.helper.get_helpers()
 
     @dbus_polkit_require_auth(config.dbus.PK_ACTION_CONFIG_INFO)
-    @dbus_service_method(config.dbus.DBUS_INTERFACE, in_signature='s',
-                         out_signature=Helper.DBUS_SIGNATURE)
+    @dbus_service_method(
+        config.dbus.DBUS_INTERFACE,
+        in_signature="s",
+        out_signature=Helper.DBUS_SIGNATURE,
+    )
     @dbus_handle_exceptions
-    def getHelperSettings(self, helper, sender=None): # pylint: disable=W0613
+    def getHelperSettings(self, helper, sender=None):  # pylint: disable=W0613
         # returns helper settings for helper
         helper = dbus_to_python(helper, str)
         log.debug1("getHelperSettings(%s)", helper)

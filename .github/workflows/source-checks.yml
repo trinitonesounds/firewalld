@@ -7,19 +7,21 @@ jobs:
       apt-dependencies: |
         autoconf automake docbook-xml docbook-xsl ebtables intltool ipset \
         iptables libdbus-1-dev libgirepository1.0-dev libglib2.0-dev \
-        libxml2-utils nftables pkg-config python3-nftables xsltproc
+        libxml2-utils pkg-config xsltproc libcairo2-dev
       pip-dependencies: |
-        dbus-python PyGObject flake8
+        dbus-python PyGObject flake8 pytest black==22.12.0
 
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-24.04
 
     strategy:
       matrix:
-        python-version: [3.7]
+        python-version: [3.8]
+        libnftnl-version: [libnftnl-1.2.5]
+        nftables-version: [v1.0.7]
 
     steps:
       - name: checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: apt update
         run: sudo apt update
@@ -28,7 +30,7 @@ jobs:
         run: sudo apt install -y ${{ env.apt-dependencies }}
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -37,11 +39,45 @@ jobs:
           python -m pip install --upgrade pip
           pip install ${{ env.pip-dependencies }}
 
+      - name: install nftables build dependencies
+        run: |
+          sudo apt install -y libmnl-dev libgmp-dev libreadline-dev \
+          libjansson-dev libedit-dev
+
+      - name: install libnftnl ${{ matrix.libnftnl-version }}
+        run: |
+          cd /tmp
+          git clone --depth=1 --branch ${{ matrix.libnftnl-version }} https://git.netfilter.org/libnftnl
+          cd libnftnl
+          ./autogen.sh
+          ./configure
+          make
+          sudo make install
+          sudo ldconfig
+
+      - name: install nftables ${{ matrix.nftables-version }}
+        run: |
+          cd /tmp
+          git clone --depth=1 --branch ${{ matrix.nftables-version }} https://git.netfilter.org/nftables
+          cd nftables
+          ./autogen.sh
+          ./configure --disable-man-doc --with-json --disable-python
+          make
+          sudo make install
+          cd py
+          pip install .
+          sudo ldconfig
+
       - name: build firewalld
         run: |
           ./autogen.sh
           ./configure
           make -j $(nproc)
+
+      - name: check formatting with python-black
+        run: |
+          black --version
+          black --check .
 
       - name: check source code
         run: |
@@ -50,3 +86,7 @@ jobs:
       - name: check config files
         run: |
           make -C config check-local
+
+      - name: run unit tests
+        run: |
+          pytest -v

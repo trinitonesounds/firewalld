@@ -1,27 +1,11 @@
-# -*- coding: utf-8 -*-
+# SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Copyright (C) 2016 Red Hat, Inc.
 #
 # Authors:
 # Thomas Woerner <twoerner@redhat.com>
-#
-# This program is free software; you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation; either version 2 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <http://www.gnu.org/licenses/>.
-#
 
 """Transaction classes for firewalld"""
-
-__all__ = [ "FirewallTransaction" ]
 
 import traceback
 
@@ -29,23 +13,24 @@ from firewall.core.logger import log
 from firewall import errors
 from firewall.errors import FirewallError
 
-class FirewallTransaction(object):
+
+class FirewallTransaction:
     def __init__(self, fw):
         self.fw = fw
-        self.rules = { } # [ ( backend.name, [ rule,.. ] ),.. ]
-        self.pre_funcs = [ ] # [ (func, args),.. ]
-        self.post_funcs = [ ] # [ (func, args),.. ]
-        self.fail_funcs = [ ] # [ (func, args),.. ]
-        self.modules = [ ] # [ module,.. ]
+        self.rules = {}  # [ ( backend.name, [ rule,.. ] ),.. ]
+        self.pre_funcs = []  # [ (func, args),.. ]
+        self.post_funcs = []  # [ (func, args),.. ]
+        self.fail_funcs = []  # [ (func, args),.. ]
+        self.modules = []  # [ module,.. ]
 
     def clear(self):
         self.rules.clear()
-        del self.pre_funcs[:]
-        del self.post_funcs[:]
-        del self.fail_funcs[:]
+        self.pre_funcs.clear()
+        self.post_funcs.clear()
+        self.fail_funcs.clear()
 
     def add_rule(self, backend, rule):
-        self.rules.setdefault(backend.name, [ ]).append(rule)
+        self.rules.setdefault(backend.name, []).append(rule)
 
     def add_rules(self, backend, rules):
         for rule in rules:
@@ -83,7 +68,16 @@ class FirewallTransaction(object):
         for module in modules:
             self.remove_module(module)
 
-    def execute(self, enable):
+    def execute(self, enable, clear=True):
+        if (
+            not self.rules
+            and not self.pre_funcs
+            and not self.post_funcs
+            and not self.fail_funcs
+        ):
+            # empty transaction. Don't do anything.
+            return
+
         log.debug4("%s.execute(%s)" % (type(self), enable))
 
         rules = self.rules
@@ -95,7 +89,7 @@ class FirewallTransaction(object):
         # stage 1: apply rules
         error = False
         errorMsg = ""
-        done = [ ]
+        done = []
         for backend_name in rules:
             try:
                 self.fw.rules(backend_name, rules[backend_name])
@@ -122,27 +116,29 @@ class FirewallTransaction(object):
 
         if error:
             # call failure functions
-            for (func, args) in self.fail_funcs:
+            for func, args in self.fail_funcs:
                 try:
                     func(*args)
                 except Exception as msg:
                     log.debug1(traceback.format_exc())
-                    log.error("Calling fail func %s(%s) failed: %s" % \
-                              (func, args, msg))
+                    log.error("Calling fail func %s(%s) failed: %s" % (func, args, msg))
 
             raise FirewallError(errors.COMMAND_FAILED, errorMsg)
 
         # post
         self.post()
 
+        if clear:
+            self.clear()
+
     def pre(self):
         log.debug4("%s.pre()" % type(self))
 
-        for (func, args) in self.pre_funcs:
+        for func, args in self.pre_funcs:
             func(*args)
 
     def post(self):
         log.debug4("%s.post()" % type(self))
 
-        for (func, args) in self.post_funcs:
+        for func, args in self.post_funcs:
             func(*args)

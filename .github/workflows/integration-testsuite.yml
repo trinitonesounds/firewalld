@@ -7,25 +7,25 @@ jobs:
       apt-dependencies: |
         autoconf automake ebtables intltool ipset iptables libdbus-1-dev \
         libgirepository1.0-dev libglib2.0-dev libxml2-utils network-manager \
-        pkg-config policykit-1 gir1.2-nm-1.0 libnm0
+        pkg-config policykit-1 gir1.2-nm-1.0 libnm0 libcairo2-dev
       pip-dependencies: |
         dbus-python PyGObject
 
     name: >-
       python-${{ matrix.python-version }}
       nftables-${{ matrix.nftables-version }}
-    runs-on: ubuntu-20.04
+    runs-on: ubuntu-24.04
 
     strategy:
       fail-fast: false
       matrix:
-        python-version: [3.7]
-        libnftnl-version: [libnftnl-1.2.3]
-        nftables-version: [v1.0.5]
+        python-version: [3.8]
+        libnftnl-version: [libnftnl-1.2.5]
+        nftables-version: [v1.0.7]
 
     steps:
       - name: checkout
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: apt update
         run: sudo apt update
@@ -34,7 +34,7 @@ jobs:
         run: sudo apt install -y ${{ env.apt-dependencies }}
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -51,7 +51,7 @@ jobs:
       - name: install libnftnl ${{ matrix.libnftnl-version }}
         run: |
           cd /tmp
-          git clone --depth=1 --branch ${{ matrix.libnftnl-version }} git://git.netfilter.org/libnftnl
+          git clone --depth=1 --branch ${{ matrix.libnftnl-version }} https://git.netfilter.org/libnftnl
           cd libnftnl
           ./autogen.sh
           ./configure
@@ -62,7 +62,7 @@ jobs:
       - name: install nftables ${{ matrix.nftables-version }}
         run: |
           cd /tmp
-          git clone --depth=1 --branch ${{ matrix.nftables-version }} git://git.netfilter.org/nftables
+          git clone --depth=1 --branch ${{ matrix.nftables-version }} https://git.netfilter.org/nftables
           cd nftables
           ./autogen.sh
           ./configure --disable-man-doc --with-json --disable-python
@@ -71,11 +71,11 @@ jobs:
           cd py
           pip install .
           sudo ldconfig
-      
+
       - name: build firewalld
         run: |
           ./autogen.sh
-          ./configure --disable-docs ${{ matrix.configure_args }}
+          ./configure --disable-docs ${{ matrix.configure_args }} ac_cv_path_PODMAN=docker
           make -j $(nproc)
 
       - name: stop NetworkManager
@@ -96,6 +96,12 @@ jobs:
       - name: restart polkit
         run: |
           sudo systemctl restart polkit
+
+      # Some tests use "sudo -u nobody". Make sure user nobody can access our
+      # home directory.
+      - name: chmod $HOME
+        run: |
+          chmod o+x $HOME
 
       - name: run integration testsuite
         run: |

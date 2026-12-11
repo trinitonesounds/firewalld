@@ -7,24 +7,14 @@
 ]>
 
 <!--
+  SPDX-License-Identifier: GPL-2.0-or-later
+
   This file is part of firewalld.
 
   Copyright (C) 2010-2013 Red Hat, Inc.
+
   Authors:
   Thomas Woerner <twoerner@redhat.com>
-
-  This program is free software; you can redistribute it and/or modify
-  it under the terms of the GNU General Public License as published by
-  the Free Software Foundation; either version 2 of the License, or
-  (at your option) any later version.
-
-  This program is distributed in the hope that it will be useful,
-  but WITHOUT ANY WARRANTY; without even the implied warranty of
-  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-  GNU General Public License for more details.
-
-  You should have received a copy of the GNU General Public License
-  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 -->
 
 <refentry id="firewalld.richlanguage">
@@ -161,7 +151,7 @@ port port="port value" protocol="tcp|udp|sctp|dccp"
 	</programlisting>
       </para>
       <para>
-	The port <replaceable>port value</replaceable> can either be a single port number <replaceable>portid</replaceable> or a port range <replaceable>portid</replaceable>-<replaceable>portid</replaceable>. 
+	The port <replaceable>port value</replaceable> can either be a single port number <replaceable>portid</replaceable> or a port range <replaceable>portid</replaceable>-<replaceable>portid</replaceable>.
       The protocol can either be <literal>tcp</literal>, <literal>udp</literal>, <literal>sctp</literal> or <literal>dccp</literal>.
       </para>
     </refsect2>
@@ -250,7 +240,7 @@ forward-port port="port value" protocol="tcp|udp|sctp|dccp" to-port="port value"
 	Forward port/packets from local port value with protocol "tcp" or "udp" to either another port locally or to another machine or to another port on another machine.
       </para>
       <para>
-	The port value can either be a single port number or a port range <replaceable>portid-portid</replaceable>. The <option>to-addr</option> is an IP address. 
+	The port value can either be a single port number or a port range <replaceable>portid-portid</replaceable>. The <option>to-addr</option> is an IP address.
       The protocol can either be <literal>tcp</literal>, <literal>udp</literal>, <literal>sctp</literal> or <literal>dccp</literal>.
       </para>
       <para>
@@ -258,6 +248,14 @@ forward-port port="port value" protocol="tcp|udp|sctp|dccp" to-port="port value"
       </para>
       <para>
         <emphasis>Note:</emphasis> IP forwarding will be implicitly enabled if <option>to-addr</option> is specified.
+      </para>
+      <para>
+        <emphasis>Note:</emphasis>
+        When this option is used with <option>--policy</option>,
+        it's impossible for the firewall backend to determine the egress
+        zone. See section <emphasis>UNKNOWN DESTINATIONS</emphasis>
+        in <citerefentry><refentrytitle>firewall-cmd</refentrytitle><manvolnum>1</manvolnum></citerefentry>
+        for more information.
       </para>
     </refsect2>
 
@@ -269,7 +267,7 @@ source-port port="port value" protocol="tcp|udp|sctp|dccp"
 	</programlisting>
       </para>
       <para>
-	The source-port <replaceable>port value</replaceable> can either be a single port number <replaceable>portid</replaceable> or a port range <replaceable>portid</replaceable>-<replaceable>portid</replaceable>. 
+	The source-port <replaceable>port value</replaceable> can either be a single port number <replaceable>portid</replaceable> or a port range <replaceable>portid</replaceable>-<replaceable>portid</replaceable>.
       The protocol can either be <literal>tcp</literal>, <literal>udp</literal>, <literal>sctp</literal> or <literal>dccp</literal>.
       </para>
     </refsect2>
@@ -278,7 +276,7 @@ source-port port="port value" protocol="tcp|udp|sctp|dccp"
       <title>Log</title>
       <para>
 	<programlisting>
-log [prefix="prefix text"] [level="log level"] [limit value="rate/duration"]
+log [prefix="prefix text"] [level="log level"] [limit value="rate/duration" [burst="value"]]
 	</programlisting>
       </para>
       <para>
@@ -296,7 +294,7 @@ log [prefix="prefix text"] [level="log level"] [limit value="rate/duration"]
       <title>NFLog</title>
       <para>
 	<programlisting>
-nflog [group="group id"] [prefix="prefix text"] [queue-size="threshold"] [limit value="rate/duration"]
+nflog [group="group id"] [prefix="prefix text"] [queue-size="threshold"] [limit value="rate/duration" [burst="value"]]
 	</programlisting>
       </para>
       <para>
@@ -308,7 +306,7 @@ nflog [group="group id"] [prefix="prefix text"] [queue-size="threshold"] [limit 
       You can define a prefix text with a maximum length of 127 characters that will be added to the log message as a prefix.
       The <option>queue-size</option> option can be set to increase the queue threshold which can help limit context switching.
       The default value for <option>queue-size</option> is 1, maximum value is 65535.
-	See <citerefentry><refentrytitle>iptables-extensions</refentrytitle><manvolnum>8</manvolnum></citerefentry> and <citerefentry><refentrytitle>nft</refentrytitle><manvolnum>8</manvolnum></citerefentry> for more details. 
+	See <citerefentry><refentrytitle>iptables-extensions</refentrytitle><manvolnum>8</manvolnum></citerefentry> and <citerefentry><refentrytitle>nft</refentrytitle><manvolnum>8</manvolnum></citerefentry> for more details.
       </para>
       <para>
       See Limit section for description of <option>limit</option> tag.
@@ -322,7 +320,7 @@ nflog [group="group id"] [prefix="prefix text"] [queue-size="threshold"] [limit 
       <title>Audit</title>
       <para>
 	<programlisting>
-audit [limit value="rate/duration"]
+audit [limit value="rate/duration" [burst="value"]]
 	</programlisting>
       </para>
       <para>
@@ -342,22 +340,22 @@ audit [limit value="rate/duration"]
       </para>
       <para>
 	<programlisting>
-accept [limit value="rate/duration"]
+accept [limit value="rate/duration" [burst="value"]]
 	</programlisting>
       </para>
       <para>
 	<programlisting>
-reject [type="reject type"] [limit value="rate/duration"]
+reject [type="reject type"] [limit value="rate/duration" [burst="value"]]
 	</programlisting>
       </para>
       <para>
 	<programlisting>
-drop [limit value="rate/duration"]
+drop [limit value="rate/duration" [burst="value"]]
 	</programlisting>
       </para>
       <para>
 	<programlisting>
-mark set="mark[/mask]" [limit value="rate/duration"]
+mark set="mark[/mask]" [limit value="rate/duration" [burst="value"]]
 	</programlisting>
       </para>
       <para>
@@ -376,7 +374,7 @@ mark set="mark[/mask]" [limit value="rate/duration"]
        <title>Limit</title>
       <para>
 	<programlisting>
-limit value="rate/duration"
+limit value="rate/duration" [burst="value"]
 	</programlisting>
       </para>
        <para>
@@ -385,6 +383,10 @@ limit value="rate/duration"
 	 The rate is a natural positive number [1, ..]
 	 The duration is of "s", "m", "h", "d". "s" means seconds, "m" minutes, "h" hours and "d" days.
 	 Maximum limit value is "2/d", which means at maximum two matches per day.
+         The optional burst is a non-negative integer in the range 1 to 10000000.
+         The default value is defined by firewall backend implementation.
+         Burst defines the bucket size for accepted packets. Once the bucket is full
+         the rule will not match until the bucket drains based on rate/duration.
        </para>
     </refsect2>
 
@@ -458,7 +460,7 @@ rule service name="ftp" log limit value="1/m" audit accept
       </para>
       <para>
 	<programlisting>
-rule family="ipv4" source address="192.168.0.0/24" service name="tftp" log prefix="tftp" level="info" limit value="1/m" accept
+rule family="ipv4" source address="192.168.0.0/24" service name="tftp" log prefix="tftp" level="info" limit value="1/m" burst="5" accept
 	</programlisting>
       </para>
     </refsect2>

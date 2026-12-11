@@ -24,12 +24,13 @@ man5_MANS = \
 	../man/man5/firewalld.helper.5 \
 	../man/man5/firewalld.icmptype.5 \
 	../man/man5/firewalld.ipset.5 \
-	../man/man5/firewalld.lockdown-whitelist.5 \
 	../man/man5/firewalld.richlanguage.5 \
 	../man/man5/firewalld.service.5 \
 	../man/man5/firewalld.zone.5 \
 	../man/man5/firewalld.zones.5 \
 	../man/man5/firewalld.policy.5 \
+	../man/man5/firewalld.policy-sets.5 \
+	../man/man5/firewalld.policy-set-gateway.5 \
 	../man/man5/firewalld.policies.5
 endif
 
@@ -39,7 +40,7 @@ DISTCLEANFILES = $(man_MANS) $(HTMLS) transform-*.xsl \
 
 #SGML_CATALOG_FILES
 #XSLTPROC_FLAGS = --catalogs --nonet --xinclude
-XSLTPROC_FLAGS = --nonet --xinclude 
+XSLTPROC_FLAGS = --nonet --xinclude
 XSLTPROC_MAN_FLAGS = $(XSLTPROC_FLAGS) transform-man.xsl
 XSLTPROC_HTML_FLAGS = $(XSLTPROC_FLAGS) transform-html.xsl
 

@@ -1,14 +1,14 @@
 sconfdir = $(sysconfdir)/firewalld
 prefixlibdir = ${prefix}/lib/firewalld
-dist_sconf_DATA = firewalld.conf lockdown-whitelist.xml
+dist_sconf_DATA = firewalld.conf
 
 desktop_FILES = firewall-config.desktop.in
 desktopdir = $(datadir)/applications
 desktop_DATA = $(desktop_FILES:.in=)
 
-appdata_FILES = firewall-config.appdata.xml.in
-appdatadir = $(datadir)/metainfo/
-appdata_DATA = $(appdata_FILES:.in=)
+metainfo_FILES = org.firewalld.firewall-config.metainfo.xml.in
+metainfodir = $(datadir)/metainfo/
+metainfo_DATA = $(metainfo_FILES:.in=)
 
 applet_desktop_FILES = firewall-applet.desktop.in
 applet_desktopdir = $(sysconfdir)/xdg/autostart
@@ -28,9 +28,19 @@ dist_dbus_policy_DATA = FirewallD.conf
 gsettings_in_file = org.fedoraproject.FirewallConfig.gschema.xml.in
 gsettings_SCHEMAS = $(gsettings_in_file:.xml.in=.xml)
 
+xmlschemadir = $(prefixlibdir)/xmlschema
+dist_xmlschema_DATA = \
+	xmlschema/helper.xsd \
+	xmlschema/icmptype.xsd \
+	xmlschema/ipset.xsd \
+	xmlschema/service.xsd \
+	xmlschema/zone.xsd \
+	xmlschema/policy.xsd
+dist_xmlschema_SCRIPTS = xmlschema/check.sh
+
 BUILT_SOURCES = \
 	$(desktop_DATA) \
-	$(appdata_DATA) \
+	$(metainfo_DATA) \
 	$(applet_desktop_DATA) \
 	$(polkit1_action_DATA) \
 	$(gsettings_SCHEMAS) \
@@ -40,16 +50,16 @@ BUILT_SOURCES = \
 
 @INTLTOOL_DESKTOP_RULE@
 @INTLTOOL_POLICY_RULE@
-@INTLTOOL_XML_NOMERGE_RULE@
+@INTLTOOL_XML_RULE@
 @GSETTINGS_RULES@
 
-all: $(desktop_DATA) $(appdata_DATA) $(applet_desktop_DATA) $(polkit1_action_DATA) $(gsettings_SCHEMAS)
+all: $(desktop_DATA) $(metainfo_DATA) $(applet_desktop_DATA) $(polkit1_action_DATA) $(gsettings_SCHEMAS)
 
 CLEANFILES = *~ *\# .\#* firewalld.service firewalld-sysctls.conf firewalld.logrotate
 
 DISTCLEANFILES = \
 	$(desktop_DATA) \
-	$(appdata_DATA) \
+	$(metainfo_DATA) \
 	$(applet_desktop_DATA) \
 	$(polkit1_action_DATA) \
 	$(gsettings_SCHEMAS)
@@ -83,6 +93,10 @@ CONFIG_FILES = \
 	icmptypes/host-unknown.xml \
 	icmptypes/host-unreachable.xml \
 	icmptypes/ip-header-bad.xml \
+	icmptypes/mld-listener-done.xml \
+	icmptypes/mld-listener-query.xml \
+	icmptypes/mld-listener-report.xml \
+	icmptypes/mld2-listener-report.xml \
 	icmptypes/neighbour-advertisement.xml \
 	icmptypes/neighbour-solicitation.xml \
 	icmptypes/network-prohibited.xml \
@@ -115,8 +129,14 @@ CONFIG_FILES = \
 	icmptypes/unknown-option.xml \
 	ipsets/README.md \
 	policies/allow-host-ipv6.xml \
+	policies/gateway-dmz-to-HOST.xml \
+	policies/gateway-lan-to-HOST.xml \
+	policies/gateway-lan-to-work.xml \
+	policies/gateway-lan-to-world.xml \
+	policies/gateway-world-to-HOST.xml \
 	services/0-AD.xml \
 	services/afp.xml \
+	services/alvr.xml \
 	services/amanda-client.xml \
 	services/amanda-k5-client.xml \
 	services/amqp.xml \
@@ -124,6 +144,7 @@ CONFIG_FILES = \
 	services/anno-1602.xml \
 	services/anno-1800.xml \
 	services/apcupsd.xml \
+	services/aseqnet.xml \
 	services/audit.xml \
 	services/ausweisapp2.xml \
 	services/bacula-client.xml \
@@ -158,6 +179,7 @@ CONFIG_FILES = \
 	services/dhcpv6.xml \
 	services/dhcp.xml \
 	services/distcc.xml \
+	services/dns-over-quic.xml \
 	services/dns-over-tls.xml \
 	services/dns.xml \
 	services/docker-registry.xml \
@@ -180,6 +202,7 @@ CONFIG_FILES = \
 	services/ganglia-client.xml \
 	services/ganglia-master.xml \
 	services/git.xml \
+	services/gitea.xml \
 	services/gpsd.xml \
 	services/grafana.xml \
 	services/gre.xml \
@@ -190,6 +213,8 @@ CONFIG_FILES = \
 	services/ident.xml \
 	services/imaps.xml \
 	services/imap.xml \
+	services/iperf2.xml \
+	services/iperf3.xml \
 	services/ipfs.xml \
 	services/ipp-client.xml \
 	services/ipp.xml \
@@ -231,12 +256,16 @@ CONFIG_FILES = \
 	services/managesieve.xml \
 	services/matrix.xml \
 	services/mdns.xml \
-	services/minecraft.xml \
+	services/mednafen.xml \
 	services/memcache.xml \
+	services/minecraft.xml \
 	services/minidlna.xml \
+	services/mndp.xml \
 	services/mongodb.xml \
 	services/mosh.xml \
 	services/mountd.xml \
+	services/mpd-httpd.xml \
+	services/mpd.xml \
 	services/mqtt.xml \
 	services/mqtt-tls.xml \
 	services/mssql.xml \
@@ -259,6 +288,7 @@ CONFIG_FILES = \
 	services/ovirt-imageio.xml \
 	services/ovirt-storageconsole.xml \
 	services/ovirt-vmconsole.xml \
+	services/pacredir.xml \
 	services/pmcd.xml \
 	services/pmproxy.xml \
 	services/pmwebapis.xml \
@@ -271,6 +301,7 @@ CONFIG_FILES = \
 	services/prometheus-node-exporter.xml \
 	services/prometheus.xml \
 	services/proxy-dhcp.xml \
+	services/proxy-http.xml \
 	services/ps2link.xml \
 	services/ps3netsrv.xml \
 	services/ptp.xml \
@@ -278,12 +309,14 @@ CONFIG_FILES = \
 	services/puppetmaster.xml \
 	services/quassel.xml \
 	services/radius.xml \
+	services/radsec.xml \
 	services/rdp.xml \
 	services/redis-sentinel.xml \
 	services/redis.xml \
 	services/RH-Satellite-6.xml \
 	services/RH-Satellite-6-capsule.xml \
 	services/rpc-bind.xml \
+	services/rootd.xml \
 	services/rquotad.xml \
 	services/rsh.xml \
 	services/rsyncd.xml \
@@ -296,6 +329,7 @@ CONFIG_FILES = \
 	services/settlers-history-collection.xml \
 	services/sips.xml \
 	services/sip.xml \
+	services/slimevr.xml \
 	services/slp.xml \
 	services/smtp-submission.xml \
 	services/smtps.xml \
@@ -304,6 +338,8 @@ CONFIG_FILES = \
 	services/snmp.xml \
 	services/snmptls-trap.xml \
 	services/snmptls.xml \
+	services/socks.xml \
+	services/solr.xml \
 	services/spideroak-lansync.xml \
 	services/spotify-sync.xml \
 	services/squid.xml \
@@ -311,8 +347,12 @@ CONFIG_FILES = \
 	services/ssh.xml \
 	services/statsrv.xml \
 	services/steam-streaming.xml \
+	services/steam-lan-transfer.xml \
 	services/stellaris.xml \
 	services/stronghold-crusader.xml \
+	services/stun.xml \
+	services/stuns.xml \
+	services/submission.xml \
 	services/supertuxkart.xml \
 	services/svdrp.xml \
 	services/svn.xml \
@@ -321,6 +361,7 @@ CONFIG_FILES = \
 	services/syncthing-relay.xml \
 	services/synergy.xml \
 	services/syscomlan.xml \
+	services/syslog-ng.xml \
 	services/syslog-tls.xml \
 	services/syslog.xml \
 	services/telnet.xml \
@@ -331,14 +372,18 @@ CONFIG_FILES = \
 	services/tinc.xml \
 	services/tor-socks.xml \
 	services/transmission-client.xml \
+	services/turn.xml \
+	services/turns.xml \
 	services/upnp-client.xml \
 	services/vdsm.xml \
 	services/vnc-server.xml \
+	services/vrrp.xml \
 	services/warpinator.xml \
 	services/wbem-http.xml \
 	services/wbem-https.xml \
 	services/wireguard.xml \
 	services/ws-discovery-client.xml \
+	services/ws-discovery-host.xml \
 	services/ws-discovery-tcp.xml \
 	services/ws-discovery-udp.xml \
 	services/ws-discovery.xml \
@@ -366,14 +411,26 @@ CONFIG_FILES = \
 	zones/trusted.xml \
 	zones/work.xml
 
+CONFIG_FILES_TESTS = \
+	tests/policies/libvirt-routed-in.xml \
+	tests/policies/libvirt-routed-out.xml \
+	tests/policies/libvirt-to-host.xml \
+	tests/zones/FedoraServer.xml \
+	tests/zones/FedoraWorkstation.xml \
+	tests/zones/libvirt-routed.xml \
+	tests/zones/libvirt.xml \
+	tests/zones/nm-shared.xml \
+	$(NULL)
+
 EXTRA_DIST = \
 	$(desktop_FILES) \
-	$(appdata_FILES) \
+	$(metainfo_FILES) \
 	$(applet_desktop_FILES) \
 	$(polkit1_action_FILES) \
 	$(gsettings_in_file) \
 	$(CONFIG_FILES) \
-	lockdown-whitelist.xml.in \
+	$(CONFIG_FILES_TESTS) \
+	$(dist_xmlschema_DATA) \
 	firewalld.init \
 	firewalld.logrotate.in \
 	firewalld-sysctls.conf.in \
@@ -519,8 +576,12 @@ install-data-hook:
 		rm -f org.fedoraproject.FirewallD1.policy && \
 		$(LN_S) org.fedoraproject.FirewallD1.server.policy.choice org.fedoraproject.FirewallD1.policy
 
+check-local-xmlschema:
+	./xmlschema/check.sh
+	./xmlschema/check.sh -d ./tests/
+
 # make sure CONFIG_FILES are also in POTFILES
-check-local:
+check-local: check-local-xmlschema
 	@for file in $(filter-out helpers/% %/README.md,$(CONFIG_FILES)); do \
 		if ! grep "$${file}" ${top_srcdir}/po/POTFILES.in > /dev/null; then \
 			echo "$${file} should be in ${abs_top_srcdir}/po/POTFILES.in"; \
